@@ -1,6 +1,6 @@
 {
   "name": "auroraplay",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games & Custom Games",
   "main": "dist-electron/main.cjs",
   "author": "Chris",
@@ -43,10 +43,23 @@
     "nsis": {
       "artifactName": "AuroraPlay-${version}-Setup.${ext}",
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AuroraPlay"
+      "shortcutName": "AuroraPlay",
+      "uninstallDisplayName": "AuroraPlay",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "assets/auroraplay-icon.ico",
+      "uninstallerIcon": "assets/auroraplay-icon.ico",
+      "installerHeaderIcon": "assets/auroraplay-icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "installerLanguages": ["de_DE", "en_US"],
+      "language": "1031"
     },
     "portable": {
       "artifactName": "AuroraPlay-${version}-Portable.${ext}"
