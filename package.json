@@ -12,7 +12,7 @@
     "build": "npm run build:renderer && npm run build:electron",
     "start": "electron .",
     "start:build": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win"
+    "dist:win": "npm run build && electron-builder --win --publish never"
   },
   "build": {
     "appId": "com.auroraplay.launcher",
@@ -38,15 +38,18 @@
           "target": "portable",
           "arch": ["x64"]
         }
-      ],
-      "artifactName": "AuroraPlay-${version}-${target}.${ext}"
+      ]
     },
     "nsis": {
+      "artifactName": "AuroraPlay-${version}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "AuroraPlay"
+    },
+    "portable": {
+      "artifactName": "AuroraPlay-${version}-Portable.${ext}"
     }
   },
   "dependencies": {
