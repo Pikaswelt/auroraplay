@@ -1,6 +1,6 @@
 {
   "name": "auroraplay",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games & Custom Games",
   "main": "dist-electron/main.cjs",
   "author": "Chris",
@@ -11,7 +11,43 @@
     "build:electron": "tsc -p tsconfig.electron.json && node scripts/rename-cjs.mjs",
     "build": "npm run build:renderer && npm run build:electron",
     "start": "electron .",
-    "start:build": "npm run build && electron ."
+    "start:build": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.auroraplay.launcher",
+    "productName": "AuroraPlay",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/auroraplay-icon.png",
+      "assets/auroraplay-icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/auroraplay-icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "AuroraPlay-${version}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AuroraPlay"
+    }
   },
   "dependencies": {
     "hls.js": "^1.7.4",
@@ -25,6 +61,7 @@
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
   }

@@ -13,6 +13,7 @@ export interface GameEntry {
   playtimeMinutes?: number;
   lastPlayed?: number;
   lastUpdated?: number;
+  version?: string;
   heroUrl: string;
   heroFallbackUrl?: string;
   videoUrl?: string;
@@ -182,6 +183,9 @@ export interface AuroraApi {
   windowClose: () => Promise<void>;
   windowQuit: () => Promise<void>;
   onRefreshRequested: (cb: () => void) => () => void;
+  onPlaytimeUpdated: (
+    cb: (payload: { gameId: string; playtimeMinutes: number; lastPlayed: number; running: boolean }) => void
+  ) => () => void;
 }
 
 declare global {

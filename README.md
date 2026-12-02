@@ -4,7 +4,8 @@ A high-performance, unified desktop game launcher built with **Electron, React 1
 
 ## Features
 
-- **Unified Game Discovery:** Automatically scans all Steam libraries (including playtime, last played, size, and local artwork) and Epic Games installations, plus full support for adding custom `.exe` games with launch arguments.
+- **Unified Game Discovery & Rich Epic Games Support:** Automatically scans all Steam libraries (playtime, last played, size, local artwork) and Epic Games installations (including real `LastPlayedGame` timestamps from `GameUserSettings.ini`, game versions, and universal HD artwork, trailers & news enrichment), plus full support for custom `.exe` games with launch arguments.
+- **Automatic Live Playtime Tracker:** Tracks play sessions automatically for **Custom `.exe`**, **Epic Games**, and **Steam** games launched through AuroraPlay — including live `"Läuft gerade…"` status and persistent minute-by-minute saving.
 - **Live Animated Video Backgrounds:** Automatically streams official game trailers (HLS via lazy-loaded `hls.js` or native MP4/WebM) or custom local video wallpapers with hardware-accelerated decoding, quality presets (`Auto`, `High`, `Medium`, `Low`), visual presets (`Vivid`, `Balanced`, `Soft`), mute/unmute, and play/pause controls.
 - **Zero-Overhead GPU Parallax:** Smooth mouse-reactive background parallax driven via `requestAnimationFrame` and CSS custom properties with zero React re-renders.
 - **News & Banner Carousel:** Fetches live game news, patch notes, and screenshots directly from Steam & Epic APIs with an in-app article reader and disk caching.
@@ -21,18 +22,26 @@ A high-performance, unified desktop game launcher built with **Electron, React 1
 
 ## Getting Started
 
-### Prerequisites
+### Windows Installer / Portable (Recommended)
+
+Download the latest Windows installer (`AuroraPlay-*-nsis.exe`) or portable executable (`AuroraPlay-*-portable.exe`) directly from the [GitHub Releases](https://github.com/Pikaswelt/auroraplay/releases) page.
+
+### Build from Source
 
 - **Node.js** 20+
 - **Windows 10 / 11** (Steam & Epic Games auto-detection uses Windows paths/registry)
-
-### Installation & Run
 
 ```bash
 git clone https://github.com/Pikaswelt/auroraplay.git
 cd auroraplay
 npm install
 npm run start:build
+```
+
+To build Windows `.exe` binaries locally:
+
+```bash
+npm run dist:win
 ```
 
 ### Scripts

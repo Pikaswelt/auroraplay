@@ -13,6 +13,7 @@ export interface GameEntry {
   playtimeMinutes?: number;
   lastPlayed?: number; // unix seconds
   lastUpdated?: number;
+  version?: string;
   // Media URLs (media:// or https:// or data:)
   heroUrl: string;
   heroFallbackUrl?: string;
@@ -144,9 +145,15 @@ export interface LauncherSettings {
   extraEpicDirs: string[];
 }
 
+export interface PlaytimeRecord {
+  trackedMinutes: number;
+  lastPlayed: number; // unix seconds
+}
+
 export interface StoreSchema {
   settings: LauncherSettings;
   pinnedIds: string[] | null;
   overrides: Record<string, GameOverride>;
   customGames: CustomGameRecord[];
+  playtimeStats?: Record<string, PlaytimeRecord>;
 }

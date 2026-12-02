@@ -23,6 +23,11 @@ import {
 } from './store';
 import { detectSteamPath, resolveMissingGameSizes, scanAllGames, toMediaUrl } from './scanners';
 import { fetchGameMediaFeed, flushFeedCacheSync, loadDiskFeedCache, prewarmAllFeeds } from './news';
+import {
+  flushAllActiveSessionsSync,
+  setPlaytimeUpdateListener,
+  startPlaytimeTracking,
+} from './playtime';
 import type {
   CustomGameRecord,
   DriveStorageInfo,
@@ -216,6 +221,7 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
 
     if (game.platform === 'steam' || game.platform === 'epic') {
       await shell.openExternal(game.launchUri);
+      startPlaytimeTracking(game);
       return { ok: true };
     }
 
@@ -234,6 +240,7 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
       stdio: 'ignore',
       windowsHide: false,
     });
+    startPlaytimeTracking(game, child);
     child.unref();
     return { ok: true };
   } catch (err) {
@@ -748,11 +755,22 @@ if (!gotLock) {
   app.whenReady().then(() => {
     registerMediaProtocol();
     registerIpcHandlers();
+    setPlaytimeUpdateListener((payload) => {
+      latestGamesCache = latestGamesCache.map((g) =>
+        g.id === payload.gameId
+          ? { ...g, playtimeMinutes: payload.playtimeMinutes, lastPlayed: payload.lastPlayed }
+          : g
+      );
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('games:playtimeUpdated', payload);
+      }
+    });
     setupTray();
     createWindow();
   });
 
   app.on('before-quit', () => {
+    flushAllActiveSessionsSync();
     flushStoreSync();
     flushFeedCacheSync();
   });

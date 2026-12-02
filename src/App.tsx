@@ -177,6 +177,7 @@ export const App: React.FC = () => {
   const [feedMap, setFeedMap] = useState<Record<string, GameMediaFeed>>({});
   const [feedLoading, setFeedLoading] = useState(false);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
+  const [runningGameIds, setRunningGameIds] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<string | null>(null);
 
   // Background visuals
@@ -249,10 +250,30 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void loadLibrary(false);
-    const unsubscribe = window.auroraApi.onRefreshRequested(() => {
+    const unsubRefresh = window.auroraApi.onRefreshRequested(() => {
       void loadLibrary(true);
     });
-    return unsubscribe;
+    const unsubPlaytime = window.auroraApi.onPlaytimeUpdated((payload) => {
+      setRunningGameIds((prev) => {
+        if (Boolean(prev[payload.gameId]) === payload.running) return prev;
+        return { ...prev, [payload.gameId]: payload.running };
+      });
+      setGames((prev) =>
+        prev.map((g) =>
+          g.id === payload.gameId
+            ? {
+                ...g,
+                playtimeMinutes: payload.playtimeMinutes,
+                lastPlayed: payload.lastPlayed,
+              }
+            : g
+        )
+      );
+    });
+    return () => {
+      unsubRefresh();
+      unsubPlaytime();
+    };
   }, [loadLibrary]);
 
   useEffect(() => {
@@ -1017,7 +1038,9 @@ export const App: React.FC = () => {
                             : 'Vorregistrieren'
                         : launchingId === selectedGame.id
                           ? 'Wird gestartet…'
-                          : 'Spiel starten'}
+                          : runningGameIds[selectedGame.id]
+                            ? 'Läuft gerade…'
+                            : 'Spiel starten'}
                     </span>
                   </button>
 

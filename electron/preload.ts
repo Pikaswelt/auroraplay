@@ -47,6 +47,9 @@ export interface AuroraApi {
   windowClose: () => Promise<void>;
   windowQuit: () => Promise<void>;
   onRefreshRequested: (cb: () => void) => () => void;
+  onPlaytimeUpdated: (
+    cb: (payload: { gameId: string; playtimeMinutes: number; lastPlayed: number; running: boolean }) => void
+  ) => () => void;
 }
 
 const api: AuroraApi = {
@@ -76,6 +79,14 @@ const api: AuroraApi = {
     const listener = () => cb();
     ipcRenderer.on('tray:refresh', listener);
     return () => ipcRenderer.removeListener('tray:refresh', listener);
+  },
+  onPlaytimeUpdated: (cb) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      payload: { gameId: string; playtimeMinutes: number; lastPlayed: number; running: boolean }
+    ) => cb(payload);
+    ipcRenderer.on('games:playtimeUpdated', listener);
+    return () => ipcRenderer.removeListener('games:playtimeUpdated', listener);
   },
 };
 

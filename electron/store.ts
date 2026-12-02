@@ -23,6 +23,7 @@ const DEFAULT_STORE: StoreSchema = {
   pinnedIds: null,
   overrides: {},
   customGames: [],
+  playtimeStats: {},
 };
 
 let storeCache: StoreSchema | null = null;
@@ -49,6 +50,8 @@ export function loadStore(): StoreSchema {
       pinnedIds: Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : null,
       overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {},
       customGames: Array.isArray(parsed.customGames) ? parsed.customGames : [],
+      playtimeStats:
+        parsed.playtimeStats && typeof parsed.playtimeStats === 'object' ? parsed.playtimeStats : {},
     };
     return storeCache;
   } catch {
@@ -141,4 +144,21 @@ export function removeCustomGame(gameId: string): void {
   }
   delete store.overrides[gameId];
   saveStore(store);
+}
+
+export function addTrackedPlaytime(
+  gameId: string,
+  addMinutes: number,
+  lastPlayedUnix: number
+): { trackedMinutes: number; lastPlayed: number } {
+  const store = loadStore();
+  if (!store.playtimeStats) store.playtimeStats = {};
+  const prev = store.playtimeStats[gameId] ?? { trackedMinutes: 0, lastPlayed: 0 };
+  const next = {
+    trackedMinutes: Math.max(0, prev.trackedMinutes + Math.max(0, addMinutes)),
+    lastPlayed: Math.max(prev.lastPlayed, lastPlayedUnix),
+  };
+  store.playtimeStats[gameId] = next;
+  saveStore(store);
+  return next;
 }

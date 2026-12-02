@@ -343,7 +343,7 @@ async function extractExeIconDataUrl(exePath: string): Promise<string | undefine
   }
 }
 
-function findPrimaryExecutable(dir: string): string | undefined {
+export function findPrimaryExecutable(dir: string): string | undefined {
   if (!fs.existsSync(dir)) return undefined;
   const skip = /unins|crash|redist|setup|prereq|report|helper|launcher|overlay|anticheat|easyanticheat|battleye|bootstrapper/i;
   const files = walkFilesShallow(dir, 4).filter(
@@ -456,10 +456,53 @@ function findLocalSplash(dir: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Reads real LastPlayedGame timestamps from Epic Games Launcher's GameUserSettings.ini
+ * Format: LastPlayedGame=<ns>:<itemId>:<appName>,2026-11-08T17:46:50.344Z
+ */
+function readEpicLastPlayedMap(): Map<string, number> {
+  const map = new Map<string, number>();
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData) return map;
+
+  const candidates = [
+    path.join(localAppData, 'EpicGamesLauncher', 'Saved', 'Config', 'WindowsEditor', 'GameUserSettings.ini'),
+    path.join(localAppData, 'EpicGamesLauncher', 'Saved', 'Config', 'Windows', 'GameUserSettings.ini'),
+  ];
+
+  for (const iniPath of candidates) {
+    if (!fs.existsSync(iniPath)) continue;
+    try {
+      const raw = fs.readFileSync(iniPath, 'utf8');
+      const regex = /^LastPlayedGame=([^,\r\n]+),([^\r\n]+)$/gm;
+      let m: RegExpExecArray | null;
+      while ((m = regex.exec(raw)) !== null) {
+        const keyPart = m[1].trim();
+        const isoStr = m[2].trim();
+        const ts = Math.floor(Date.parse(isoStr) / 1000);
+        if (!Number.isFinite(ts) || ts <= 0) continue;
+
+        const segments = keyPart.split(':');
+        const appName = segments[segments.length - 1]?.trim();
+        if (appName) {
+          const low = appName.toLowerCase();
+          map.set(low, Math.max(map.get(low) ?? 0, ts));
+          const norm = low.replace(/[^a-z0-9]/g, '');
+          map.set(norm, Math.max(map.get(norm) ?? 0, ts));
+        }
+      }
+    } catch {
+      // ignore INI parse errors
+    }
+  }
+  return map;
+}
+
 async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
   const games: GameEntry[] = [];
   const seenDirs = new Set<string>();
   const seenKeys = new Set<string>();
+  const epicLastPlayed = readEpicLastPlayedMap();
 
   // 1) Official Epic Manifests
   const manifestsDir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
@@ -499,6 +542,17 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
 
           const rawSize = Number(j.InstallSize ?? 0) || 0;
           const computedSize = rawSize > 0 ? rawSize : getDirectorySizeFast(installDir);
+          const versionStr = typeof j.AppVersionString === 'string' ? j.AppVersionString.trim() : undefined;
+          let manifestMtime = 0;
+          try {
+            manifestMtime = Math.floor(fs.statSync(path.join(manifestsDir, item)).mtimeMs / 1000);
+          } catch {
+            // ignore
+          }
+          const lastPlayedTs =
+            epicLastPlayed.get(appName.toLowerCase()) ??
+            epicLastPlayed.get(normKey) ??
+            0;
 
           games.push({
             id: `epic:${appName}`,
@@ -509,6 +563,9 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
             executablePath: exePath,
             launchUri: `com.epicgames.launcher://apps/${launchTarget}?action=launch&silent=true`,
             sizeBytes: computedSize,
+            lastPlayed: lastPlayedTs || undefined,
+            lastUpdated: manifestMtime || undefined,
+            version: versionStr || undefined,
             heroUrl: known?.hero ?? splash ?? '',
             heroFallbackUrl: splash ?? '',
             logoUrl:
@@ -589,6 +646,11 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
           ? 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true'
           : `com.epicgames.launcher://apps/${encodeURIComponent(d.name)}?action=launch&silent=true`;
 
+      const lastPlayedTs =
+        epicLastPlayed.get(d.name.toLowerCase()) ??
+        epicLastPlayed.get(normKey) ??
+        0;
+
       games.push({
         id: `epic:${d.name}`,
         platform: 'epic',
@@ -598,6 +660,7 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
         executablePath: exePath,
         launchUri,
         sizeBytes: getDirectorySizeFast(fullDir),
+        lastPlayed: lastPlayedTs || undefined,
         heroUrl: known?.hero ?? splash ?? '',
         heroFallbackUrl: splash ?? '',
         logoUrl:
@@ -676,23 +739,38 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
     isInstalled: true,
   }));
 
+  const playtimeStats = store.playtimeStats ?? {};
+
   const all = [...installedAll, ...hypeGames].map((game) => {
-    const ov = store.overrides[game.id];
-    if (!ov) return game;
-    const nextAppId = ov.steamAppId ?? game.appId;
-    return {
+    const tracked = playtimeStats[game.id];
+    const mergedPlaytime =
+      game.platform === 'steam'
+        ? Math.max(game.playtimeMinutes ?? 0, tracked?.trackedMinutes ?? 0)
+        : (game.playtimeMinutes ?? 0) + (tracked?.trackedMinutes ?? 0);
+    const mergedLastPlayed = Math.max(game.lastPlayed ?? 0, tracked?.lastPlayed ?? 0);
+
+    const withStats: GameEntry = {
       ...game,
-      name: ov.customTitle ?? game.name,
+      playtimeMinutes: mergedPlaytime || game.playtimeMinutes,
+      lastPlayed: mergedLastPlayed || game.lastPlayed,
+    };
+
+    const ov = store.overrides[game.id];
+    if (!ov) return withStats;
+    const nextAppId = ov.steamAppId ?? withStats.appId;
+    return {
+      ...withStats,
+      name: ov.customTitle ?? withStats.name,
       appId: nextAppId,
-      heroUrl: ov.heroUrl ?? game.heroUrl,
-      videoUrl: ov.videoUrl ?? game.videoUrl,
-      logoUrl: ov.logoUrl ?? game.logoUrl,
-      iconUrl: ov.iconUrl ?? game.iconUrl,
-      capsuleUrl: ov.capsuleUrl ?? game.capsuleUrl,
-      launchArgs: ov.launchArgs ?? game.launchArgs,
-      storeUrl: ov.storeUrl ?? (nextAppId ? `https://store.steampowered.com/app/${nextAppId}/` : game.storeUrl),
-      communityUrl: ov.communityUrl ?? (nextAppId ? `https://steamcommunity.com/app/${nextAppId}/` : game.communityUrl),
-      releaseDateIso: ov.releaseDateIso ?? game.releaseDateIso,
+      heroUrl: ov.heroUrl ?? withStats.heroUrl,
+      videoUrl: ov.videoUrl ?? withStats.videoUrl,
+      logoUrl: ov.logoUrl ?? withStats.logoUrl,
+      iconUrl: ov.iconUrl ?? withStats.iconUrl,
+      capsuleUrl: ov.capsuleUrl ?? withStats.capsuleUrl,
+      launchArgs: ov.launchArgs ?? withStats.launchArgs,
+      storeUrl: ov.storeUrl ?? (nextAppId ? `https://store.steampowered.com/app/${nextAppId}/` : withStats.storeUrl),
+      communityUrl: ov.communityUrl ?? (nextAppId ? `https://steamcommunity.com/app/${nextAppId}/` : withStats.communityUrl),
+      releaseDateIso: ov.releaseDateIso ?? withStats.releaseDateIso,
     };
   });
 

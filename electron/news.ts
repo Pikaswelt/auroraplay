@@ -369,6 +369,115 @@ async function fetchGameMediaFeedInternal(game: GameEntry): Promise<GameMediaFee
         }
       });
     }
+  } else if (game.platform === 'epic') {
+    // Universal Epic Games enrichment: lookup public store metadata (HD artwork, trailer, description, news)
+    const searchRes = await fetchJsonWithTimeout<{
+      items?: Array<{ id: number; name: string }>;
+    }>(
+      `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(game.name)}&l=german&cc=DE`,
+      5000
+    );
+    const normTarget = game.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const bestMatch =
+      searchRes?.items?.find(
+        (it) => it.name.toLowerCase().replace(/[^a-z0-9]/g, '') === normTarget
+      ) ?? searchRes?.items?.[0];
+
+    if (bestMatch?.id) {
+      const matchedId = String(bestMatch.id);
+      const [newsRes, detailsRes] = await Promise.all([
+        fetchJsonWithTimeout<{
+          appnews?: {
+            newsitems?: Array<{
+              gid: string;
+              title: string;
+              url: string;
+              author?: string;
+              contents: string;
+              feedlabel?: string;
+              date: number;
+              tags?: string[];
+            }>;
+          };
+        }>(
+          `https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=${matchedId}&count=12&maxlength=0&format=json`,
+          5000
+        ),
+        fetchJsonWithTimeout<
+          Record<
+            string,
+            {
+              success: boolean;
+              data?: {
+                short_description?: string;
+                developers?: string[];
+                genres?: Array<{ description: string }>;
+                screenshots?: Array<{ id: number; path_thumbnail: string; path_full: string }>;
+                movies?: Array<{
+                  id: number;
+                  mp4?: { max?: string; '480'?: string };
+                  webm?: { max?: string; '480'?: string };
+                  hls_h264?: string;
+                  highlight?: boolean;
+                }>;
+                header_image?: string;
+              };
+            }
+          >
+        >(`https://store.steampowered.com/api/appdetails?appids=${matchedId}&l=german`, 5000),
+      ]);
+
+      const appDetails = detailsRes?.[matchedId]?.success ? detailsRes[matchedId].data : undefined;
+      if (appDetails) {
+        if (appDetails.short_description) description = appDetails.short_description;
+        if (appDetails.developers?.[0]) developer = appDetails.developers[0];
+        genres = appDetails.genres?.map((g) => g.description);
+        if (!game.heroUrl && appDetails.screenshots?.[0]?.path_full) {
+          autoHeroUrl = appDetails.screenshots[0].path_full;
+        } else if (!game.heroUrl && appDetails.header_image) {
+          autoHeroUrl = appDetails.header_image;
+        }
+        const movies = appDetails.movies ?? [];
+        const firstMovie = movies.find((m) => m.highlight) ?? movies[0];
+        if (firstMovie) {
+          autoVideoUrl =
+            firstMovie.mp4?.max ||
+            firstMovie.webm?.max ||
+            firstMovie.hls_h264 ||
+            firstMovie.mp4?.['480'] ||
+            firstMovie.webm?.['480'];
+        }
+        for (const shot of appDetails.screenshots ?? []) {
+          if (banners.length >= 5) break;
+          banners.push({
+            id: `epic-shot-${shot.id}`,
+            title: game.name,
+            subtitle: developer ? `${developer} • Epic Games` : 'Epic Games Galerie',
+            imageUrl: shot.path_full || shot.path_thumbnail,
+            url: game.storeUrl,
+          });
+        }
+      }
+
+      for (const item of newsRes?.appnews?.newsitems ?? []) {
+        const img = extractImageFromContent(item.contents);
+        const cleaned = cleanSteamText(item.contents);
+        const category = classifySteamNews(item.title, item.feedlabel ?? '', item.tags ?? []);
+        news.push({
+          id: `epic-news-${item.gid}`,
+          title: item.title,
+          date: formatShortDate(item.date),
+          fullDate: formatFullDate(item.date),
+          timestamp: item.date,
+          category,
+          summary: cleaned.slice(0, 220) + (cleaned.length > 220 ? '…' : ''),
+          content: cleaned || 'Öffne den Beitrag für alle Details.',
+          url: item.url,
+          imageUrl: img,
+          author: item.author || item.feedlabel || 'Epic Games News',
+        });
+      }
+    }
   }
 
   if (banners.length === 0) {
