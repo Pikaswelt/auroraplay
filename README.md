@@ -2,6 +2,16 @@
 
 A high-performance, unified desktop game launcher built with **Electron, React 19, TypeScript, and Vite**. AuroraPlay automatically discovers your installed **Steam** and **Epic Games** libraries alongside any **custom `.exe` games**, presenting them in a sleek, frameless showcase interface with live animated video backgrounds, news feeds, gamepad navigation, and PC storage analytics.
 
+## AuroraPlay Trailer
+
+The YouTube edition showcases AuroraPlay's example library, a simulated NTE launch, controller navigation, game profiles, and AMD and NVIDIA graphics settings.
+
+[![Watch the AuroraPlay trailer](assets/trailer/preview.gif)](assets/trailer/auroraplay-youtube-v4.mp4)
+
+[Watch or download the full 1080p trailer](assets/trailer/auroraplay-youtube-v4.mp4) · [Example game cover sources](assets/trailer/GAME_COVERS.md)
+
+The library artwork illustrates example games and isn't a screenshot of a user's personal library.
+
 ## Features
 
 - **Unified Game Discovery & Rich Epic Games Support:** Automatically scans all Steam libraries (playtime, last played, size, local artwork) and Epic Games installations (including real `LastPlayedGame` timestamps from `GameUserSettings.ini`, game versions, and universal HD artwork, trailers & news enrichment), plus full support for custom `.exe` games with launch arguments.
