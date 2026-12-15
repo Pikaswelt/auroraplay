@@ -27,6 +27,12 @@ export function platformLabel(platform: GamePlatform): string {
       return 'Steam';
     case 'epic':
       return 'Epic Games';
+    case 'heroic':
+      return 'Heroic';
+    case 'lutris':
+      return 'Lutris';
+    case 'roblox':
+      return 'Roblox';
     case 'custom':
       return 'Lokal';
     case 'hype':

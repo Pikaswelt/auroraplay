@@ -1,8 +1,9 @@
 import { handOffTracker, reclaimTracker, quickGames } from './tracker';
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import {
   app,
   BrowserWindow,
@@ -39,7 +40,14 @@ import {
   setOptimizationSessionListener,
 } from './optimizer';
 import { previewAuroraHud } from './overlay';
-import { detectSteamPath, resolveMissingGameSizes, scanAllGames, toMediaUrl } from './scanners';
+import {
+  detectHeroicPath,
+  detectLutrisPath,
+  detectSteamPath,
+  resolveMissingGameSizes,
+  scanAllGames,
+  toMediaUrl,
+} from './scanners';
 import { fetchGameMediaFeed, flushFeedCacheSync, invalidateFeedCache, loadDiskFeedCache, prewarmAllFeeds } from './news';
 import {
   canTransferSessions,
@@ -67,6 +75,9 @@ app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-accelerated-video-decode');
+if (process.platform === 'linux' && !process.env.ELECTRON_OZONE_PLATFORM_HINT) {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+}
 
 // Must be called before app.whenReady()
 protocol.registerSchemesAsPrivileged([
@@ -245,6 +256,153 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
     }
 
     if (game.platform === 'steam' || game.platform === 'epic') {
+      // Standalone Legendary CLI games on Linux
+      if (process.platform === 'linux' && game.launchUri.startsWith('legendary://launch/')) {
+        const appName = decodeURIComponent(game.launchUri.slice('legendary://launch/'.length));
+        const optFlags = hasOpt && Array.isArray(optProfile.launchFlags) ? optProfile.launchFlags : [];
+        return await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          let settled = false;
+          const finish = (res: { ok: boolean; error?: string }) => {
+            if (!settled) {
+              settled = true;
+              resolve(res);
+            }
+          };
+          const child = spawn('legendary', ['launch', appName, ...optFlags], {
+            cwd: game.installDir && fs.existsSync(game.installDir) ? game.installDir : os.homedir(),
+            detached: true,
+            stdio: 'ignore',
+          });
+          child.once('error', (err) => finish({ ok: false, error: `Legendary nicht gefunden: ${err.message}` }));
+          child.once('spawn', () => {
+            startPlaytimeTracking(game, child);
+            child.unref();
+            finish({ ok: true });
+          });
+        });
+      }
+
+      try {
+        await shell.openExternal(game.launchUri);
+      } catch (err) {
+        // Fallback on minimal Arch Linux desktops without xdg-mime steam:// handler
+        if (process.platform === 'linux' && game.platform === 'steam') {
+          const child = spawn('steam', [game.launchUri], { detached: true, stdio: 'ignore' });
+          child.unref();
+        } else {
+          throw err;
+        }
+      }
+      startPlaytimeTracking(game);
+      return { ok: true };
+    }
+
+    // Heroic Games Launcher (Epic / GOG / Amazon / Sideload with Proton/Wine + EAC/BattlEye runtimes)
+    if (game.platform === 'heroic') {
+      const isFlatpak = game.launchUri.startsWith('heroic-flatpak://');
+      const heroicUri = isFlatpak
+        ? game.launchUri.replace(/^heroic-flatpak:\/\//, 'heroic://')
+        : game.launchUri;
+
+      if (process.platform === 'linux') {
+        const cmd = isFlatpak ? 'flatpak' : 'heroic';
+        const spawnArgs = isFlatpak
+          ? ['run', 'com.heroicgameslauncher.hgl', '--no-gui', heroicUri]
+          : ['--no-gui', heroicUri];
+        const ok = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const finish = (v: boolean) => {
+            if (!settled) {
+              settled = true;
+              resolve(v);
+            }
+          };
+          const child = spawn(cmd, spawnArgs, { detached: true, stdio: 'ignore' });
+          child.once('error', () => finish(false));
+          child.once('spawn', () => {
+            child.unref();
+            finish(true);
+          });
+        });
+        if (!ok) {
+          await shell.openExternal(heroicUri);
+        }
+      } else {
+        await shell.openExternal(heroicUri);
+      }
+      startPlaytimeTracking(game);
+      return { ok: true };
+    }
+
+    // Lutris (Wine / Proton / UMU + EAC / BattlEye runtimes on Linux)
+    if (game.platform === 'lutris') {
+      const isFlatpak = game.launchUri.startsWith('lutris-flatpak:');
+      const lutrisUri = isFlatpak
+        ? game.launchUri.replace(/^lutris-flatpak:/, 'lutris:')
+        : game.launchUri;
+
+      if (process.platform === 'linux') {
+        const cmd = isFlatpak ? 'flatpak' : 'lutris';
+        const spawnArgs = isFlatpak ? ['run', 'net.lutris.Lutris', lutrisUri] : [lutrisUri];
+        const ok = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const finish = (v: boolean) => {
+            if (!settled) {
+              settled = true;
+              resolve(v);
+            }
+          };
+          const child = spawn(cmd, spawnArgs, { detached: true, stdio: 'ignore' });
+          child.once('error', () => finish(false));
+          child.once('spawn', () => {
+            child.unref();
+            finish(true);
+          });
+        });
+        if (!ok) {
+          await shell.openExternal(lutrisUri);
+        }
+      } else {
+        await shell.openExternal(lutrisUri);
+      }
+      startPlaytimeTracking(game);
+      return { ok: true };
+    }
+
+    const baseArgs = game.launchArgs
+      ? game.launchArgs.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((s) => s.replace(/^"|"$/g, '')) ?? []
+      : [];
+    const optFlags = hasOpt && Array.isArray(optProfile.launchFlags) ? optProfile.launchFlags : [];
+    const args = Array.from(new Set([...baseArgs, ...optFlags]));
+
+    // Flatpak apps on Linux (e.g. Sober / Vinegar for Roblox on Arch Linux)
+    if (process.platform === 'linux' && game.launchUri.startsWith('flatpak:')) {
+      const flatpakAppId = game.launchUri.slice('flatpak:'.length).trim();
+      return await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+        let settled = false;
+        const finish = (res: { ok: boolean; error?: string }) => {
+          if (!settled) {
+            settled = true;
+            resolve(res);
+          }
+        };
+        const child = spawn('flatpak', ['run', flatpakAppId, ...args], {
+          detached: true,
+          stdio: 'ignore',
+        });
+        child.once('error', (err) =>
+          finish({ ok: false, error: `Flatpak konnte nicht gestartet werden: ${err.message}` })
+        );
+        child.once('spawn', () => {
+          startPlaytimeTracking(game, child);
+          child.unref();
+          finish({ ok: true });
+        });
+      });
+    }
+
+    // Protocol URI launch (e.g. Windows Microsoft Store Roblox 'roblox:')
+    if (/^[a-z][a-z0-9+.-]*:$/i.test(game.launchUri) || /^[a-z][a-z0-9+.-]*:\/\//i.test(game.launchUri)) {
       await shell.openExternal(game.launchUri);
       startPlaytimeTracking(game);
       return { ok: true };
@@ -254,12 +412,6 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
     if (!exe || !fs.existsSync(exe)) {
       return { ok: false, error: `Ausführbare Datei nicht gefunden: ${exe}` };
     }
-
-    const baseArgs = game.launchArgs
-      ? game.launchArgs.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((s) => s.replace(/^"|"$/g, '')) ?? []
-      : [];
-    const optFlags = hasOpt && Array.isArray(optProfile.launchFlags) ? optProfile.launchFlags : [];
-    const args = Array.from(new Set([...baseArgs, ...optFlags]));
 
     const isExternalLauncherExe = /(launcher|updater|bootstrapper)/i.test(path.basename(exe));
 
@@ -369,10 +521,15 @@ function rebuildTrayMenu() {
 
 function setupTray() {
   if (tray) return;
-  tray = new Tray(createAppIcon());
-  updateTrayTooltip();
-  tray.on('click', openWindow);
-  rebuildTrayMenu();
+  try {
+    tray = new Tray(createAppIcon());
+    updateTrayTooltip();
+    tray.on('click', openWindow);
+    rebuildTrayMenu();
+  } catch (err) {
+    console.warn('[AuroraPlay] System-Tray nicht verfügbar:', err);
+    tray = null;
+  }
 }
 
 let handedOff = false;
@@ -478,7 +635,7 @@ function openWindow() {
     mainWindow = null;
     for (const stream of mediaStreams) stream.destroy();
     if (isQuitting) return;
-    if (!loadStore().settings.closeToTray) {
+    if (!loadStore().settings.closeToTray || !tray) {
       app.quit();
       return;
     }
@@ -502,7 +659,96 @@ function openWindow() {
   }
 }
 
+const LINUX_REAL_FS_TYPES = new Set([
+  'ext4',
+  'ext3',
+  'ext2',
+  'btrfs',
+  'xfs',
+  'ntfs',
+  'ntfs3',
+  'fuseblk',
+  'vfat',
+  'exfat',
+  'f2fs',
+  'zfs',
+  'bcachefs',
+  'jfs',
+  'reiserfs',
+]);
+
+async function getLinuxDrivesStorageAsync(): Promise<DriveStorageInfo[]> {
+  let raw: string;
+  try {
+    raw = await fs.promises.readFile('/proc/mounts', 'utf8');
+  } catch {
+    return [];
+  }
+
+  // Deduplicate by block device (avoids double-counting Arch Linux Btrfs subvolumes!)
+  const byDevice = new Map<string, string>();
+  for (const line of raw.split('\n')) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 3) continue;
+    const [device, rawMount, fsType] = parts;
+    if (!LINUX_REAL_FS_TYPES.has(fsType)) continue;
+    if (!device.startsWith('/dev/')) continue;
+
+    const mount = rawMount.replace(/\\040/g, ' ').replace(/\\011/g, '\t');
+    if (
+      mount === '/boot' ||
+      mount.startsWith('/boot/') ||
+      mount.startsWith('/snap/') ||
+      mount.startsWith('/run/') ||
+      mount.startsWith('/var/lib/docker') ||
+      mount.startsWith('/var/lib/containers') ||
+      mount.startsWith('/sys') ||
+      mount.startsWith('/proc') ||
+      mount.startsWith('/dev')
+    ) {
+      continue;
+    }
+
+    const existing = byDevice.get(device);
+    if (!existing || mount === '/' || (existing !== '/' && mount.length < existing.length)) {
+      byDevice.set(device, mount);
+    }
+  }
+
+  const mounts = Array.from(byDevice.values());
+  const results = await Promise.all(
+    mounts.map(async (mount): Promise<DriveStorageInfo | null> => {
+      try {
+        const stat = await fs.promises.statfs(mount);
+        const totalBytes = Number(stat.blocks) * Number(stat.bsize);
+        const freeBytes = Number(stat.bavail) * Number(stat.bsize);
+        if (totalBytes <= 0) return null;
+        const label =
+          mount === '/'
+            ? 'System (/)'
+            : mount === '/home'
+              ? 'Home (/home)'
+              : `${path.basename(mount) || mount} (${mount})`;
+        return {
+          mount,
+          label,
+          totalBytes,
+          freeBytes,
+          usedBytes: Math.max(0, totalBytes - freeBytes),
+        };
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  return results
+    .filter((d): d is DriveStorageInfo => d !== null)
+    .sort((a, b) => (a.mount === '/' ? -1 : b.mount === '/' ? 1 : a.mount.localeCompare(b.mount)));
+}
+
 async function getLocalDrivesStorageAsync(): Promise<DriveStorageInfo[]> {
+  if (process.platform === 'linux') return getLinuxDrivesStorageAsync();
   if (process.platform !== 'win32') return [];
   const letters = Array.from({ length: 24 }, (_, i) => String.fromCharCode(67 + i));
   const results = await Promise.all(
@@ -580,15 +826,37 @@ async function uninstallGameDirectly(game: GameEntry): Promise<{ ok: boolean; er
     }
 
     if (game.platform === 'epic') {
-      // Remove Epic .item manifest if any + installDir
-      const manifestsDir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
-      if (fs.existsSync(manifestsDir)) {
-        for (const f of fs.readdirSync(manifestsDir).filter((x) => x.endsWith('.item'))) {
+      if (process.platform === 'win32') {
+        // Remove Epic .item manifest if any + installDir
+        const manifestsDir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
+        if (fs.existsSync(manifestsDir)) {
+          for (const f of fs.readdirSync(manifestsDir).filter((x) => x.endsWith('.item'))) {
+            try {
+              const full = path.join(manifestsDir, f);
+              const j = JSON.parse(fs.readFileSync(full, 'utf8'));
+              if (j.AppName === game.appId || j.DisplayName === game.name) {
+                fs.rmSync(full, { force: true });
+              }
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } else if (process.platform === 'linux' && game.appId) {
+        const home = os.homedir();
+        const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+        const jsonPaths = [
+          path.join(xdgConfig, 'heroic', 'legendaryConfig', 'legendary', 'installed.json'),
+          path.join(home, '.var', 'app', 'com.heroicgameslauncher.hgl', 'config', 'heroic', 'legendaryConfig', 'legendary', 'installed.json'),
+          path.join(xdgConfig, 'legendary', 'installed.json'),
+        ];
+        for (const jp of jsonPaths) {
+          if (!fs.existsSync(jp)) continue;
           try {
-            const full = path.join(manifestsDir, f);
-            const j = JSON.parse(fs.readFileSync(full, 'utf8'));
-            if (j.AppName === game.appId || j.DisplayName === game.name) {
-              fs.rmSync(full, { force: true });
+            const parsed = JSON.parse(fs.readFileSync(jp, 'utf8')) as Record<string, unknown>;
+            if (game.appId in parsed) {
+              delete parsed[game.appId];
+              fs.writeFileSync(jp, JSON.stringify(parsed, null, 2), 'utf8');
             }
           } catch {
             // ignore
@@ -605,6 +873,46 @@ async function uninstallGameDirectly(game: GameEntry): Promise<{ ok: boolean; er
       return { ok: true };
     }
 
+    if (game.platform === 'heroic') {
+      return {
+        ok: false,
+        error: 'Bitte über den Heroic Games Launcher deinstallieren, damit Wine-Prefixe & Runtimes sauber entfernt werden.',
+      };
+    }
+
+    if (game.platform === 'lutris') {
+      return {
+        ok: false,
+        error: 'Bitte über Lutris deinstallieren, damit Wine-Prefix & Lutris-Datenbank konsistent bleiben.',
+      };
+    }
+
+    if (game.platform === 'roblox') {
+      if (process.platform === 'linux' && game.launchUri.startsWith('flatpak:')) {
+        const flatpakId = game.launchUri.slice('flatpak:'.length).trim();
+        return await new Promise<{ ok: boolean; error?: string }>((resolve) => {
+          execFile('flatpak', ['uninstall', '-y', flatpakId], { timeout: 60_000 }, (err) => {
+            if (err) {
+              resolve({ ok: false, error: `Flatpak-Deinstallation fehlgeschlagen: ${err.message}` });
+            } else {
+              const store = loadStore();
+              if (Array.isArray(store.pinnedIds)) {
+                setPinnedIds(store.pinnedIds.filter((id) => id !== game.id));
+              }
+              resolve({ ok: true });
+            }
+          });
+        });
+      }
+      return {
+        ok: false,
+        error:
+          process.platform === 'win32'
+            ? 'Bitte Roblox über Windows-Einstellungen („Installierte Apps“) oder Bloxstrap deinstallieren.'
+            : 'Bitte Roblox über deinen Paketmanager (pacman / flatpak) deinstallieren.',
+      };
+    }
+
     return { ok: false, error: 'Dieses Spiel kann nicht deinstalliert werden.' };
   } catch (err) {
     return {
@@ -618,8 +926,41 @@ async function uninstallGameDirectly(game: GameEntry): Promise<{ ok: boolean; er
 }
 
 function syncAutoStartSetting(enabled: boolean) {
-  // Never register raw electron.exe from dev mode in Windows Autostart!
+  // Never register raw electron binary from dev mode in Autostart!
   if (!app.isPackaged) return;
+
+  if (process.platform === 'linux') {
+    const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+    const autostartDir = path.join(xdgConfig, 'autostart');
+    const desktopFile = path.join(autostartDir, 'auroraplay.desktop');
+    try {
+      if (enabled) {
+        fs.mkdirSync(autostartDir, { recursive: true });
+        const execBin = process.env.APPIMAGE || process.execPath;
+        const bgArg = loadStore().settings.closeToTray ? ' --background' : '';
+        const content = [
+          '[Desktop Entry]',
+          'Type=Application',
+          'Version=1.0',
+          'Name=AuroraPlay',
+          'Comment=Unified Desktop Game Launcher',
+          `Exec="${execBin}"${bgArg}`,
+          'Icon=auroraplay',
+          'Terminal=false',
+          'Categories=Game;',
+          'X-GNOME-Autostart-enabled=true',
+          '',
+        ].join('\n');
+        fs.writeFileSync(desktopFile, content, 'utf8');
+      } else if (fs.existsSync(desktopFile)) {
+        fs.rmSync(desktopFile, { force: true });
+      }
+    } catch {
+      // ignore autostart write errors
+    }
+    return;
+  }
+
   try {
     app.setLoginItemSettings({
       openAtLogin: enabled,
@@ -651,8 +992,13 @@ function registerIpcHandlers() {
       games,
       runningGameIds: getRunningGameIds(),
       steamPath: detectSteamPath(),
+      heroicPath: detectHeroicPath(),
+      lutrisPath: detectLutrisPath(),
       steamCount: games.filter((g) => g.platform === 'steam').length,
       epicCount: games.filter((g) => g.platform === 'epic').length,
+      heroicCount: games.filter((g) => g.platform === 'heroic').length,
+      lutrisCount: games.filter((g) => g.platform === 'lutris').length,
+      robloxCount: games.filter((g) => g.platform === 'roblox').length,
       customCount: games.filter((g) => g.platform === 'custom').length,
       hypeCount: games.filter((g) => g.platform === 'hype').length,
     };
@@ -676,11 +1022,20 @@ function registerIpcHandlers() {
     const epicBytes = latestGamesCache
       .filter((g) => g.platform === 'epic')
       .reduce((s, g) => s + (g.sizeBytes ?? 0), 0);
+    const heroicBytes = latestGamesCache
+      .filter((g) => g.platform === 'heroic')
+      .reduce((s, g) => s + (g.sizeBytes ?? 0), 0);
+    const lutrisBytes = latestGamesCache
+      .filter((g) => g.platform === 'lutris')
+      .reduce((s, g) => s + (g.sizeBytes ?? 0), 0);
+    const robloxBytes = latestGamesCache
+      .filter((g) => g.platform === 'roblox')
+      .reduce((s, g) => s + (g.sizeBytes ?? 0), 0);
     const customBytes = latestGamesCache
       .filter((g) => g.platform === 'custom')
       .reduce((s, g) => s + (g.sizeBytes ?? 0), 0);
 
-    const gamesTotal = steamBytes + epicBytes + customBytes;
+    const gamesTotal = steamBytes + epicBytes + heroicBytes + lutrisBytes + robloxBytes + customBytes;
     const systemAndAppsBytes = Math.max(0, usedBytes - gamesTotal);
 
     return {
@@ -690,6 +1045,9 @@ function registerIpcHandlers() {
       usedBytes,
       steamBytes,
       epicBytes,
+      heroicBytes,
+      lutrisBytes,
+      robloxBytes,
       customBytes,
       systemAndAppsBytes,
     };
@@ -740,7 +1098,55 @@ function registerIpcHandlers() {
     try {
       const desktop = app.getPath('desktop');
       const safeName = game.name.replace(/[<>:"/\\|?*]/g, '').trim() || 'Spiel';
-      if (game.platform === 'steam' || game.platform === 'epic') {
+
+      if (process.platform === 'linux') {
+        const desktopPath = path.join(desktop, `${safeName}.desktop`);
+        let execLine = '';
+        if (game.launchUri.startsWith('flatpak:')) {
+          const appId = game.launchUri.slice('flatpak:'.length).trim();
+          const args = game.launchArgs ? ` ${game.launchArgs}` : '';
+          execLine = `flatpak run ${appId}${args}`;
+        } else if (game.launchUri.startsWith('heroic-flatpak://')) {
+          const heroicUri = game.launchUri.replace(/^heroic-flatpak:\/\//, 'heroic://');
+          execLine = `flatpak run com.heroicgameslauncher.hgl --no-gui "${heroicUri}"`;
+        } else if (game.launchUri.startsWith('lutris-flatpak:')) {
+          const lutrisUri = game.launchUri.replace(/^lutris-flatpak:/, 'lutris:');
+          execLine = `flatpak run net.lutris.Lutris "${lutrisUri}"`;
+        } else if (game.launchUri.startsWith('lutris:')) {
+          execLine = `lutris "${game.launchUri}"`;
+        } else if (game.launchUri.startsWith('legendary://launch/')) {
+          const appName = decodeURIComponent(game.launchUri.slice('legendary://launch/'.length));
+          execLine = `legendary launch "${appName}"`;
+        } else if (/^[a-z][a-z0-9+.-]*:/i.test(game.launchUri)) {
+          execLine = `xdg-open "${game.launchUri}"`;
+        } else {
+          const target = game.executablePath || game.launchUri;
+          const args = game.launchArgs ? ` ${game.launchArgs}` : '';
+          execLine = `"${target}"${args}`;
+        }
+        const lines = [
+          '[Desktop Entry]',
+          'Type=Application',
+          'Version=1.0',
+          `Name=${game.name}`,
+          `Comment=Startet ${game.name} über AuroraPlay`,
+          `Exec=${execLine}`,
+          ...(game.installDir && fs.existsSync(game.installDir) ? [`Path=${game.installDir}`] : []),
+          'Icon=auroraplay',
+          'Terminal=false',
+          'Categories=Game;',
+          '',
+        ];
+        fs.writeFileSync(desktopPath, lines.join('\n'), 'utf8');
+        fs.chmodSync(desktopPath, 0o755);
+        return { ok: true, shortcutPath: desktopPath };
+      }
+
+      if (
+        game.platform === 'steam' ||
+        game.platform === 'epic' ||
+        /^[a-z][a-z0-9+.-]*:/i.test(game.launchUri)
+      ) {
         const urlPath = path.join(desktop, `${safeName}.url`);
         const lines = ['[InternetShortcut]', `URL=${game.launchUri}`];
         if (game.executablePath && fs.existsSync(game.executablePath)) {
@@ -814,7 +1220,13 @@ function registerIpcHandlers() {
   ipcMain.handle('dialog:pickFile', async (_event, kind: 'exe' | 'image' | 'video' | 'media') => {
     if (!mainWindow) return null;
     const filtersMap: Record<typeof kind, Electron.FileFilter[]> = {
-      exe: [{ name: 'Programme (*.exe)', extensions: ['exe'] }],
+      exe:
+        process.platform === 'linux'
+          ? [
+              { name: 'Programme & Spiele', extensions: ['*'] },
+              { name: 'Windows / AppImage / Skripte', extensions: ['AppImage', 'sh', 'x86_64', 'bin', 'exe'] },
+            ]
+          : [{ name: 'Programme (*.exe)', extensions: ['exe'] }],
       image: [{ name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }],
       video: [{ name: 'Videos', extensions: ['mp4', 'webm'] }],
       media: [
@@ -857,7 +1269,15 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('shell:openExternal', async (_event, url: string) => {
-    if (url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('steam://'))) {
+    if (
+      url &&
+      (url.startsWith('http://') ||
+        url.startsWith('https://') ||
+        url.startsWith('steam://') ||
+        url.startsWith('heroic://') ||
+        url.startsWith('lutris:') ||
+        url.startsWith('roblox:'))
+    ) {
       await shell.openExternal(url);
     }
   });

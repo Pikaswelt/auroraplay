@@ -295,12 +295,13 @@ export const GameOptimizerModal: React.FC<GameOptimizerModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const isLinux = window.auroraApi.platform === 'linux';
   const [profile, setProfile] = useState<GameOptimizationProfile | null>(null);
   const [sys, setSys] = useState<SystemOptimizationInfo | null>(systemInfo);
   const [tab, setTab] = useState<'overlay' | 'amd' | 'nvidia' | 'windows' | 'flags' | 'system'>(
     () => {
-      if (systemInfo?.gpu.vendor === 'amd') return 'amd';
-      if (systemInfo?.gpu.vendor === 'nvidia') return 'nvidia';
+      if (systemInfo?.gpu.vendor === 'amd' && systemInfo.gpu.adlxAvailable) return 'amd';
+      if (systemInfo?.gpu.vendor === 'nvidia' && systemInfo.gpu.nvapiAvailable) return 'nvidia';
       return 'overlay';
     }
   );
@@ -319,8 +320,8 @@ export const GameOptimizerModal: React.FC<GameOptimizerModalProps> = ({
         .then((info) => {
           if (!cancelled) {
             setSys(info);
-            if (info.gpu.vendor === 'amd') setTab('amd');
-            else if (info.gpu.vendor === 'nvidia') setTab('nvidia');
+            if (info.gpu.vendor === 'amd' && info.gpu.adlxAvailable) setTab('amd');
+            else if (info.gpu.vendor === 'nvidia' && info.gpu.nvapiAvailable) setTab('nvidia');
           }
         })
         .finally(() => {
@@ -604,7 +605,7 @@ export const GameOptimizerModal: React.FC<GameOptimizerModalProps> = ({
                 onClick={() => setTab('windows')}
               >
                 <Sliders size={15} />
-                <span>Windows & Boost</span>
+                <span>{isLinux ? 'System & Boost' : 'Windows & Boost'}</span>
               </button>
               <button
                 className={`settings-nav-btn ${tab === 'flags' ? 'active' : ''}`}
@@ -1279,7 +1280,9 @@ export const GameOptimizerModal: React.FC<GameOptimizerModalProps> = ({
                 <>
                   <div className="setting-card" style={{ justifyContent: 'space-between' }}>
                     <div>
-                      <div className="setting-label">Hardware & Windows-Gaming-Status</div>
+                      <div className="setting-label">
+                        {isLinux ? 'Hardware & Linux-Gaming-Status' : 'Hardware & Windows-Gaming-Status'}
+                      </div>
                       <div className="setting-desc">
                         Erkannte Komponenten & System-Status. Spiele werden auch automatisch erkannt, wenn sie außerhalb von AuroraPlay gestartet werden.
                       </div>
@@ -1321,9 +1324,11 @@ export const GameOptimizerModal: React.FC<GameOptimizerModalProps> = ({
                           size={16}
                           color={sys.gameModeEnabled ? '#4ade80' : '#f59e0b'}
                         />
-                        <div className="opt-sys-lbl">Windows Spielmodus</div>
+                        <div className="opt-sys-lbl">
+                          {isLinux ? 'Feral GameMode' : 'Windows Spielmodus'}
+                        </div>
                         <div className="opt-sys-val">
-                          {sys.gameModeEnabled ? 'Aktiviert' : 'Deaktiviert'}
+                          {sys.gameModeEnabled ? (isLinux ? 'Installiert' : 'Aktiviert') : (isLinux ? 'Nicht installiert' : 'Deaktiviert')}
                         </div>
                         <div className="opt-sys-sub">Priorisiert Spiele gegen Hintergrund-Tasks</div>
                       </div>
@@ -1331,13 +1336,25 @@ export const GameOptimizerModal: React.FC<GameOptimizerModalProps> = ({
                       <div className="opt-sys-tile">
                         <CheckCircle2
                           size={16}
-                          color={sys.hagsEnabled ? '#4ade80' : '#94a3b8'}
+                          color={(isLinux ? sys.hasHighPerfPowerPlan : sys.hagsEnabled) ? '#4ade80' : '#94a3b8'}
                         />
-                        <div className="opt-sys-lbl">GPU-Hardwarebeschleunigung (HAGS)</div>
-                        <div className="opt-sys-val">
-                          {sys.hagsEnabled ? 'Aktiviert' : 'Aus / Standard'}
+                        <div className="opt-sys-lbl">
+                          {isLinux ? 'Energieprofil' : 'GPU-Hardwarebeschleunigung (HAGS)'}
                         </div>
-                        <div className="opt-sys-sub">Aktiver Energieplan: {sys.activePowerPlanName}</div>
+                        <div className="opt-sys-val">
+                          {isLinux
+                            ? sys.activePowerPlanName
+                            : sys.hagsEnabled
+                              ? 'Aktiviert'
+                              : 'Aus / Standard'}
+                        </div>
+                        <div className="opt-sys-sub">
+                          {isLinux
+                            ? sys.hasHighPerfPowerPlan
+                              ? 'Performance-Profil verfügbar (powerprofilesctl)'
+                              : 'power-profiles-daemon optional'
+                            : `Aktiver Energieplan: ${sys.activePowerPlanName}`}
+                        </div>
                       </div>
                     </div>
                   ) : (

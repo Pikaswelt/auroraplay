@@ -1,4 +1,4 @@
-export type GamePlatform = 'steam' | 'epic' | 'custom' | 'hype';
+export type GamePlatform = 'steam' | 'epic' | 'heroic' | 'lutris' | 'roblox' | 'custom' | 'hype';
 
 export interface GameEntry {
   id: string;
@@ -126,6 +126,7 @@ export interface SystemOptimizationInfo {
   hagsEnabled: boolean;
   activePowerPlanName: string;
   hasHighPerfPowerPlan: boolean;
+  platform?: string;
 }
 
 export interface ActiveOptimizationSessionInfo {
@@ -225,6 +226,9 @@ export interface StorageOverview {
   usedBytes: number;
   steamBytes: number;
   epicBytes: number;
+  heroicBytes: number;
+  lutrisBytes: number;
+  robloxBytes: number;
   customBytes: number;
   systemAndAppsBytes: number;
 }

@@ -1,0 +1,56 @@
+# Maintainer: Pikaswelt <https://github.com/Pikaswelt/auroraplay>
+pkgname=auroraplay
+pkgver=1.8.0
+pkgrel=1
+pkgdesc="High-performance unified desktop game launcher for Steam, Epic Games, Roblox & custom games"
+arch=('x86_64')
+url="https://github.com/Pikaswelt/auroraplay"
+license=('MIT')
+depends=(
+  'gtk3'
+  'nss'
+  'libxss'
+  'libxtst'
+  'xdg-utils'
+  'at-spi2-core'
+  'libsecret'
+)
+makedepends=(
+  'nodejs'
+  'npm'
+)
+optdepends=(
+  'steam: Steam library auto-detection and launching'
+  'heroic-games-launcher-bin: Heroic library integration (Epic, GOG, Amazon, Sideload + EAC/BattlEye runtimes)'
+  'lutris: Lutris library integration (Wine/Proton/UMU + EAC/BattlEye runtimes)'
+  'legendary: Standalone Epic Games CLI detection and launching'
+  'flatpak: Roblox via Sober plus Flatpak Steam, Heroic & Lutris'
+  'gamemode: Feral GameMode status detection'
+  'power-profiles-daemon: Automatic performance power profile switching'
+)
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  npm ci
+  npm run build
+  npx electron-builder --linux dir --publish never
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+
+  install -dm755 "${pkgdir}/opt/${pkgname}"
+  cp -r release/linux-unpacked/. "${pkgdir}/opt/${pkgname}/"
+
+  install -dm755 "${pkgdir}/usr/bin"
+  ln -s "/opt/${pkgname}/auroraplay" "${pkgdir}/usr/bin/${pkgname}"
+
+  install -Dm644 "packaging/arch/auroraplay.desktop" \
+    "${pkgdir}/usr/share/applications/${pkgname}.desktop"
+  install -Dm644 "assets/auroraplay-icon.png" \
+    "${pkgdir}/usr/share/icons/hicolor/512x512/apps/${pkgname}.png"
+  install -Dm644 "LICENSE" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

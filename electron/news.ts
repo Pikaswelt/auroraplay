@@ -1029,7 +1029,7 @@ async function fetchGameMediaFeedInternal(game: GameEntry): Promise<GameMediaFee
         url: game.storeUrl,
       });
     }
-  } else if (game.platform === 'epic' && /fortnite/i.test(game.name)) {
+  } else if ((game.platform === 'epic' || game.platform === 'heroic') && /fortnite/i.test(game.name)) {
     const fnRes = await fetchJsonWithTimeout<{
       data?: {
         date?: string;
@@ -1088,8 +1088,8 @@ async function fetchGameMediaFeedInternal(game: GameEntry): Promise<GameMediaFee
         }
       });
     }
-  } else if (game.platform === 'epic') {
-    // Universal Epic Games enrichment: lookup public store metadata (HD artwork, trailer, description, news)
+  } else if (game.platform === 'epic' || game.platform === 'heroic' || game.platform === 'lutris') {
+    // Universal Epic / Heroic / Lutris enrichment: lookup public store metadata (HD artwork, trailer, description, news)
     const searchRes = await fetchJsonWithTimeout<{
       items?: Array<{ id: number; name: string }>;
     }>(
@@ -1169,6 +1169,29 @@ async function fetchGameMediaFeedInternal(game: GameEntry): Promise<GameMediaFee
         });
       }
     }
+  } else if (game.platform === 'roblox') {
+    developer = 'Roblox Corporation';
+    genres = ['Sandbox', 'Multiplayer', 'Plattform'];
+    description =
+      game.hypeTagline ||
+      'Entdecke Millionen interaktiver 3D-Erlebnisse und Spiele der weltweiten Community — spielbar mit Freunden.';
+
+    if (news.length === 0) {
+      const rssXml = await fetchTextWithTimeout(
+        'https://devforum.roblox.com/c/updates/announcements/36.rss',
+        6500
+      );
+      if (rssXml) {
+        const parsed = parseRssOrAtomXml(
+          rssXml,
+          'Roblox Announcements',
+          'https://devforum.roblox.com/c/updates/announcements/36',
+          'roblox-ann'
+        );
+        if (parsed.news.length > 0) news.push(...parsed.news.slice(0, 12));
+        if (parsed.banners.length > 0) banners.push(...parsed.banners.slice(0, 4));
+      }
+    }
   }
 
   if (/silver\s*palace/i.test(game.name)) {
@@ -1196,9 +1219,15 @@ async function fetchGameMediaFeedInternal(game: GameEntry): Promise<GameMediaFee
             ? `Hype Game • Release ${releaseDateText ?? 'Bald'}`
             : game.platform === 'epic'
               ? 'Epic Games Bibliothek • Bereit zum Start'
-              : game.platform === 'steam'
-                ? 'Steam Bibliothek • Bereit zum Start'
-                : 'Lokales PC-Spiel • Bereit zum Start',
+              : game.platform === 'heroic'
+                ? 'Heroic Games Launcher • Bereit zum Start'
+                : game.platform === 'lutris'
+                  ? 'Lutris Bibliothek • Bereit zum Start'
+                  : game.platform === 'steam'
+                    ? 'Steam Bibliothek • Bereit zum Start'
+                    : game.platform === 'roblox'
+                      ? 'Roblox • Bereit zum Start'
+                      : 'Lokales PC-Spiel • Bereit zum Start',
         imageUrl: primaryImg,
         url: game.storeUrl,
       });
@@ -1214,9 +1243,15 @@ async function fetchGameMediaFeedInternal(game: GameEntry): Promise<GameMediaFee
         ? 'Hype Game'
         : game.platform === 'epic'
           ? 'Epic Games'
-          : game.platform === 'steam'
-            ? 'Steam'
-            : 'Benutzerdefiniert';
+          : game.platform === 'heroic'
+            ? 'Heroic'
+            : game.platform === 'lutris'
+              ? 'Lutris'
+              : game.platform === 'steam'
+                ? 'Steam'
+                : game.platform === 'roblox'
+                  ? 'Roblox'
+                  : 'Benutzerdefiniert';
 
     news.push(
       {

@@ -160,8 +160,31 @@ const DEFAULT_SETTINGS: LauncherSettings = {
 export const App: React.FC = () => {
   const [games, setGames] = useState<GameEntry[]>([]);
   const [scanMeta, setScanMeta] = useState<
-    Pick<ScanResult, 'steamPath' | 'steamCount' | 'epicCount' | 'customCount' | 'hypeCount'>
-  >({ steamPath: null, steamCount: 0, epicCount: 0, customCount: 0, hypeCount: 0 });
+    Pick<
+      ScanResult,
+      | 'steamPath'
+      | 'heroicPath'
+      | 'lutrisPath'
+      | 'steamCount'
+      | 'epicCount'
+      | 'heroicCount'
+      | 'lutrisCount'
+      | 'robloxCount'
+      | 'customCount'
+      | 'hypeCount'
+    >
+  >({
+    steamPath: null,
+    heroicPath: null,
+    lutrisPath: null,
+    steamCount: 0,
+    epicCount: 0,
+    heroicCount: 0,
+    lutrisCount: 0,
+    robloxCount: 0,
+    customCount: 0,
+    hypeCount: 0,
+  });
   const [settings, setSettings] = useState<LauncherSettings>(DEFAULT_SETTINGS);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const [scanning, setScanning] = useState(true);
@@ -227,8 +250,13 @@ export const App: React.FC = () => {
         setRunningGameIds(Object.fromEntries(res.runningGameIds.map((id) => [id, true])));
         setScanMeta({
           steamPath: res.steamPath,
+          heroicPath: res.heroicPath,
+          lutrisPath: res.lutrisPath,
           steamCount: res.steamCount,
           epicCount: res.epicCount,
+          heroicCount: res.heroicCount,
+          lutrisCount: res.lutrisCount,
+          robloxCount: res.robloxCount,
           customCount: res.customCount,
           hypeCount: res.hypeCount,
         });
@@ -700,7 +728,9 @@ export const App: React.FC = () => {
     feed &&
     feed.gameId === selectedGame.id &&
     feed.autoHeroUrl &&
-    selectedGame.platform === 'epic'
+    (selectedGame.platform === 'epic' ||
+      selectedGame.platform === 'heroic' ||
+      selectedGame.platform === 'lutris')
       ? feed.autoHeroUrl
       : undefined;
 
@@ -1292,12 +1322,12 @@ export const App: React.FC = () => {
             <div className="empty-stage">
               <HoYoStarLogo size={54} />
               <h2 style={{ margin: 0 }}>
-                {scanning ? 'Suche nach Steam & Epic Spielen…' : 'Noch keine Spiele gefunden'}
+                {scanning ? 'Suche nach Steam, Epic & Roblox…' : 'Noch keine Spiele gefunden'}
               </h2>
               <p style={{ margin: 0, color: 'rgba(255,255,255,0.6)', maxWidth: 420 }}>
                 {scanning
                   ? 'Deine installierten Bibliotheken werden gerade eingelesen.'
-                  : 'Füge eigene .exe-Spiele hinzu oder prüfe deine Bibliothekspfade in den Einstellungen.'}
+                  : 'Füge eigene Spiele hinzu oder prüfe deine Bibliothekspfade in den Einstellungen.'}
               </p>
               {!scanning && (
                 <button className="hoyo-btn-gold" onClick={() => setAddCustomOpen(true)}>

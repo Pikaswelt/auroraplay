@@ -268,6 +268,18 @@ body,
   color: #ffffff;
 }
 
+.dock-platform-dot.heroic {
+  color: #22d3ee;
+}
+
+.dock-platform-dot.lutris {
+  color: #f59e0b;
+}
+
+.dock-platform-dot.roblox {
+  color: #38bdf8;
+}
+
 .dock-platform-dot.custom {
   color: #ffd13b;
 }
@@ -438,6 +450,18 @@ body,
   background: #a855f7;
 }
 
+.storage-seg.heroic {
+  background: #22d3ee;
+}
+
+.storage-seg.lutris {
+  background: #f59e0b;
+}
+
+.storage-seg.roblox {
+  background: #38bdf8;
+}
+
 .storage-seg.custom {
   background: #ffd13b;
 }
@@ -473,6 +497,18 @@ body,
 
 .legend-dot.epic {
   background: #a855f7;
+}
+
+.legend-dot.heroic {
+  background: #22d3ee;
+}
+
+.legend-dot.lutris {
+  background: #f59e0b;
+}
+
+.legend-dot.roblox {
+  background: #38bdf8;
 }
 
 .legend-dot.custom {

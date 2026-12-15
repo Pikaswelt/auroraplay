@@ -162,7 +162,13 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className="sidebar-util-btn"
             onClick={onAddCustomGame}
-            onMouseEnter={(e) => showTip(e, 'Eigenes Spiel hinzufügen', '.exe-Datei verknüpfen')}
+            onMouseEnter={(e) =>
+              showTip(
+                e,
+                'Eigenes Spiel hinzufügen',
+                window.auroraApi.platform === 'linux' ? 'Programm-Datei verknüpfen' : '.exe-Datei verknüpfen'
+              )
+            }
             onMouseLeave={() => setHovered(null)}
             aria-label="Spiel hinzufügen"
           >
@@ -171,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className="sidebar-util-btn"
             onClick={onRescan}
-            onMouseEnter={(e) => showTip(e, 'Bibliothek neu scannen', 'Steam & Epic aktualisieren')}
+            onMouseEnter={(e) => showTip(e, 'Bibliothek neu scannen', 'Steam, Epic & Roblox aktualisieren')}
             onMouseLeave={() => setHovered(null)}
             aria-label="Neu scannen"
           >
@@ -180,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className={`sidebar-all-btn ${allGamesOpen ? 'active' : ''}`}
             onClick={onToggleAllGames}
-            onMouseEnter={(e) => showTip(e, 'Alle Spiele', 'Steam, Epic & Hype Games')}
+            onMouseEnter={(e) => showTip(e, 'Alle Spiele', 'Steam, Epic, Roblox & Hype Games')}
             onMouseLeave={() => setHovered(null)}
             aria-label="Alle Spiele"
           >

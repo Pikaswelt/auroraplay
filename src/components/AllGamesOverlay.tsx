@@ -34,6 +34,9 @@ export const AllGamesOverlay: React.FC<AllGamesOverlayProps> = React.memo(({
       all: games.length,
       steam: games.filter((g) => g.platform === 'steam').length,
       epic: games.filter((g) => g.platform === 'epic').length,
+      heroic: games.filter((g) => g.platform === 'heroic').length,
+      lutris: games.filter((g) => g.platform === 'lutris').length,
+      roblox: games.filter((g) => g.platform === 'roblox').length,
       hype: games.filter((g) => g.platform === 'hype').length,
       custom: games.filter((g) => g.platform === 'custom').length,
     }),
@@ -83,6 +86,30 @@ export const AllGamesOverlay: React.FC<AllGamesOverlayProps> = React.memo(({
           >
             Epic Games ({counts.epic})
           </button>
+          {counts.heroic > 0 && (
+            <button
+              className={`filter-pill ${filter === 'heroic' ? 'active' : ''}`}
+              onClick={() => setFilter('heroic')}
+            >
+              Heroic ({counts.heroic})
+            </button>
+          )}
+          {counts.lutris > 0 && (
+            <button
+              className={`filter-pill ${filter === 'lutris' ? 'active' : ''}`}
+              onClick={() => setFilter('lutris')}
+            >
+              Lutris ({counts.lutris})
+            </button>
+          )}
+          {counts.roblox > 0 && (
+            <button
+              className={`filter-pill ${filter === 'roblox' ? 'active' : ''}`}
+              onClick={() => setFilter('roblox')}
+            >
+              Roblox ({counts.roblox})
+            </button>
+          )}
           <button
             className={`filter-pill ${filter === 'hype' ? 'active' : ''}`}
             onClick={() => setFilter('hype')}

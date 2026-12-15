@@ -22,11 +22,14 @@ interface LiveTelemetryPacket {
   gpuMemClk: number;
   cpuUtil: number;
   sysRamGB: number;
-  source: 'adlx' | 'nvidia' | 'generic';
+  source: 'adlx' | 'nvidia' | 'amd_linux' | 'linux' | 'generic';
 }
 
 let hudWindow: BrowserWindow | null = null;
 let telemetryProc: ChildProcess | null = null;
+let linuxTelemetryTimer: NodeJS.Timeout | null = null;
+let prevLinuxCpuSample: { idle: number; total: number } | null = null;
+let linuxHasNvidiaSmi: boolean | null = null;
 let telemetryScriptFile: string | null = null;
 let previewTimer: NodeJS.Timeout | null = null;
 let amdNativeToggledByUs = false;
@@ -290,7 +293,7 @@ function buildHudHtml(compact: boolean): string {
       set('v-vramclk', d.gpuMemClk + ' MHz');
       set('v-cpu', d.cpuUtil + ' %');
       set('v-ram', d.sysRamGB.toFixed(1) + ' GB');
-      set('v-src', d.source === 'adlx' ? 'AMD ADLX' : d.source === 'nvidia' ? 'NVIDIA' : 'WIN');
+      set('v-src', d.source === 'adlx' ? 'AMD ADLX' : d.source === 'amd_linux' ? 'AMDGPU' : d.source === 'nvidia' ? 'NVIDIA' : d.source === 'linux' ? 'LINUX' : 'WIN');
     };
   </script>
 </body>
@@ -320,6 +323,11 @@ function getHudBounds(position: OverlayPosition, compact: boolean): { x: number;
 }
 
 function stopTelemetryStream(): void {
+  if (linuxTelemetryTimer) {
+    clearInterval(linuxTelemetryTimer);
+    linuxTelemetryTimer = null;
+  }
+  prevLinuxCpuSample = null;
   if (telemetryProc) {
     try {
       telemetryProc.kill();
@@ -339,8 +347,192 @@ function stopTelemetryStream(): void {
   fpsHistory.length = 0;
 }
 
+function readLinuxCpuAndRam(): { cpuUtil: number; sysRamGB: number } {
+  let cpuUtil = 0;
+  try {
+    const firstLine = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0] ?? '';
+    const nums = firstLine
+      .trim()
+      .split(/\s+/)
+      .slice(1)
+      .map((n) => parseInt(n, 10) || 0);
+    const idle = (nums[3] ?? 0) + (nums[4] ?? 0);
+    const total = nums.reduce((a, b) => a + b, 0);
+    if (prevLinuxCpuSample && total > prevLinuxCpuSample.total) {
+      const dTotal = total - prevLinuxCpuSample.total;
+      const dIdle = idle - prevLinuxCpuSample.idle;
+      cpuUtil = Math.max(0, Math.min(100, Math.round(((dTotal - dIdle) / dTotal) * 100)));
+    }
+    prevLinuxCpuSample = { idle, total };
+  } catch {
+    // ignore
+  }
+
+  let sysRamGB = 0;
+  try {
+    const mem = fs.readFileSync('/proc/meminfo', 'utf8');
+    const totalKb = parseInt(mem.match(/^MemTotal:\s+(\d+)/m)?.[1] ?? '0', 10);
+    const availKb = parseInt(mem.match(/^MemAvailable:\s+(\d+)/m)?.[1] ?? '0', 10);
+    if (totalKb > 0) {
+      sysRamGB = Math.round(((totalKb - availKb) / 1048576) * 10) / 10;
+    }
+  } catch {
+    // ignore
+  }
+
+  return { cpuUtil, sysRamGB };
+}
+
+function readActiveDpmMhz(filePath: string): number {
+  try {
+    if (!fs.existsSync(filePath)) return 0;
+    const content = fs.readFileSync(filePath, 'utf8');
+    const active = content.split('\n').find((l) => l.includes('*'));
+    const m = active?.match(/(\d+)\s*Mhz/i);
+    return m ? parseInt(m[1], 10) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function readLinuxAmdGpuTelemetry(): Partial<LiveTelemetryPacket> | null {
+  try {
+    const cards = fs.readdirSync('/sys/class/drm').filter((c) => /^card\d+$/.test(c));
+    for (const card of cards) {
+      const devDir = path.join('/sys/class/drm', card, 'device');
+      const vendorFile = path.join(devDir, 'vendor');
+      if (!fs.existsSync(vendorFile)) continue;
+      if (fs.readFileSync(vendorFile, 'utf8').trim().toLowerCase() !== '0x1002') continue;
+
+      const readNum = (p: string) =>
+        fs.existsSync(p) ? Number(fs.readFileSync(p, 'utf8').trim()) || 0 : 0;
+
+      const gpuUtil = Math.round(readNum(path.join(devDir, 'gpu_busy_percent')));
+      const gpuMemUtilMB = Math.round(readNum(path.join(devDir, 'mem_info_vram_used')) / 1048576);
+      const gpuClk = readActiveDpmMhz(path.join(devDir, 'pp_dpm_sclk'));
+      const gpuMemClk = readActiveDpmMhz(path.join(devDir, 'pp_dpm_mclk'));
+
+      let gpuTemp = 0;
+      let gpuHotspot = 0;
+      let gpuBrdPwr = 0;
+      let gpuVoltage = 0;
+      const hwmonRoot = path.join(devDir, 'hwmon');
+      if (fs.existsSync(hwmonRoot)) {
+        const hwmonDir = fs.readdirSync(hwmonRoot).find((d) => d.startsWith('hwmon'));
+        if (hwmonDir) {
+          const hm = path.join(hwmonRoot, hwmonDir);
+          gpuTemp = Math.round(readNum(path.join(hm, 'temp1_input')) / 1000);
+          gpuHotspot = Math.round(readNum(path.join(hm, 'temp2_input')) / 1000);
+          const pwrUw =
+            readNum(path.join(hm, 'power1_average')) || readNum(path.join(hm, 'power1_input'));
+          gpuBrdPwr = Math.round(pwrUw / 1_000_000);
+          gpuVoltage = Math.round(readNum(path.join(hm, 'in0_input')));
+        }
+      }
+
+      return {
+        gpuUtil,
+        gpuClk,
+        gpuBrdPwr,
+        gpuTemp,
+        gpuHotspot,
+        gpuVoltage,
+        gpuMemUtilMB,
+        gpuMemClk,
+        source: 'amd_linux',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function readLinuxNvidiaTelemetry(): Promise<Partial<LiveTelemetryPacket> | null> {
+  return new Promise((resolve) => {
+    if (linuxHasNvidiaSmi === false) {
+      resolve(null);
+      return;
+    }
+    execFile(
+      'nvidia-smi',
+      [
+        '--query-gpu=utilization.gpu,clocks.current.graphics,power.draw,temperature.gpu,memory.used,clocks.current.memory',
+        '--format=csv,noheader,nounits',
+      ],
+      { timeout: 1500 },
+      (err, stdout) => {
+        if (err || !stdout) {
+          if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
+            linuxHasNvidiaSmi = false;
+          }
+          resolve(null);
+          return;
+        }
+        linuxHasNvidiaSmi = true;
+        const parts = stdout.trim().split(/\r?\n/)[0]?.split(',') ?? [];
+        if (parts.length < 6) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          gpuUtil: Math.round(Number(parts[0]) || 0),
+          gpuClk: Math.round(Number(parts[1]) || 0),
+          gpuBrdPwr: Math.round(Number(parts[2]) || 0),
+          gpuTemp: Math.round(Number(parts[3]) || 0),
+          gpuMemUtilMB: Math.round(Number(parts[4]) || 0),
+          gpuMemClk: Math.round(Number(parts[5]) || 0),
+          source: 'nvidia',
+        });
+      }
+    );
+  });
+}
+
+function startLinuxTelemetryStream(): void {
+  const pushSample = async () => {
+    if (!hudWindow || hudWindow.isDestroyed()) {
+      stopTelemetryStream();
+      return;
+    }
+    const { cpuUtil, sysRamGB } = readLinuxCpuAndRam();
+    const gpuData = readLinuxAmdGpuTelemetry() ?? (await readLinuxNvidiaTelemetry());
+    const packet: LiveTelemetryPacket = {
+      fps: 0,
+      frameTimeMs: 0,
+      avgFrameTimeMs: 0,
+      p99Fps: 0,
+      gpuUtil: gpuData?.gpuUtil ?? 0,
+      gpuClk: gpuData?.gpuClk ?? 0,
+      gpuBrdPwr: gpuData?.gpuBrdPwr ?? 0,
+      gpuTemp: gpuData?.gpuTemp ?? 0,
+      gpuHotspot: gpuData?.gpuHotspot ?? 0,
+      gpuVoltage: gpuData?.gpuVoltage ?? 0,
+      gpuMemUtilMB: gpuData?.gpuMemUtilMB ?? 0,
+      gpuMemClk: gpuData?.gpuMemClk ?? 0,
+      cpuUtil,
+      sysRamGB,
+      source: gpuData?.source ?? 'linux',
+    };
+    if (hudWindow && !hudWindow.isDestroyed()) {
+      void hudWindow.webContents
+        .executeJavaScript(`window.__updateTelemetry(${JSON.stringify(packet)})`)
+        .catch(() => {});
+    }
+  };
+
+  void pushSample();
+  linuxTelemetryTimer = setInterval(() => {
+    void pushSample();
+  }, 1000);
+}
+
 function startTelemetryStream(): void {
   stopTelemetryStream();
+  if (process.platform === 'linux') {
+    startLinuxTelemetryStream();
+    return;
+  }
   if (process.platform !== 'win32') return;
 
   const hasAdlx = fs.existsSync('C:\\Windows\\System32\\amdadlx64.dll');
@@ -466,7 +658,7 @@ export function showAuroraHud(settings: OverlaySettings): void {
     hudWindow.showInactive();
   }
 
-  if (!telemetryProc) {
+  if (!telemetryProc && !linuxTelemetryTimer) {
     startTelemetryStream();
   }
 }

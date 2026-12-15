@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
+import { screen } from 'electron';
 import { findGameExecutables } from './scanners';
 import {
   activateGameOverlay,
@@ -896,8 +897,145 @@ function detectGpuVendorFromStrings(name: string, pnp: string): GpuVendor {
   return 'unknown';
 }
 
+function execQuick(cmd: string, args: string[], timeoutMs = 2500): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+      resolve(!err && stdout ? stdout.trim() : '');
+    });
+  });
+}
+
+async function getLinuxSystemOptimizationInfo(): Promise<SystemOptimizationInfo> {
+  const cpus = os.cpus();
+  const cpuName = (cpus[0]?.model || 'Linux CPU').trim();
+  const cpuCores = cpus.length || 0;
+  const ramGB = Math.round(os.totalmem() / (1024 * 1024 * 1024));
+
+  let vendor: GpuVendor = 'unknown';
+  let gpuName = 'Linux GPU';
+  let driverVersion = `Linux ${os.release().split('-')[0]}`;
+  let vramMB = 0;
+
+  // 1) Try NVIDIA via nvidia-smi
+  const nvOut = await execQuick('nvidia-smi', [
+    '--query-gpu=name,driver_version,memory.total',
+    '--format=csv,noheader,nounits',
+  ]);
+  if (nvOut) {
+    const firstLine = nvOut.split(/\r?\n/)[0] ?? '';
+    const parts = firstLine.split(',').map((s) => s.trim());
+    if (parts.length >= 3) {
+      vendor = 'nvidia';
+      gpuName = parts[0] || 'NVIDIA GPU';
+      driverVersion = parts[1] || driverVersion;
+      vramMB = Math.round(Number(parts[2]) || 0);
+    }
+  }
+
+  // 2) Inspect /sys/class/drm for AMD / Intel / fallback PCI GPUs
+  if (vendor === 'unknown') {
+    try {
+      const cards = fs
+        .readdirSync('/sys/class/drm')
+        .filter((c) => /^card\d+$/.test(c));
+      for (const card of cards) {
+        const devDir = path.join('/sys/class/drm', card, 'device');
+        const vendorId = fs.existsSync(path.join(devDir, 'vendor'))
+          ? fs.readFileSync(path.join(devDir, 'vendor'), 'utf8').trim().toLowerCase()
+          : '';
+        if (vendorId === '0x1002') {
+          vendor = 'amd';
+          gpuName = 'AMD Radeon GPU';
+        } else if (vendorId === '0x10de') {
+          vendor = 'nvidia';
+          gpuName = 'NVIDIA GeForce GPU';
+        } else if (vendorId === '0x8086' && vendor === 'unknown') {
+          vendor = 'intel';
+          gpuName = 'Intel Graphics';
+        }
+        const vramFile = path.join(devDir, 'mem_info_vram_total');
+        if (fs.existsSync(vramFile)) {
+          const bytes = Number(fs.readFileSync(vramFile, 'utf8').trim()) || 0;
+          if (bytes > 0) vramMB = Math.round(bytes / (1024 * 1024));
+        }
+        if (vendor === 'amd' || vendor === 'nvidia') break;
+      }
+    } catch {
+      // ignore sysfs read errors
+    }
+
+    // Enrich GPU model name from lspci if available
+    const lspciOut = await execQuick('lspci', []);
+    if (lspciOut) {
+      const gpuLines = lspciOut
+        .split('\n')
+        .filter((l) => /VGA compatible controller|3D controller|Display controller/i.test(l));
+      const preferred =
+        gpuLines.find((l) => /AMD|ATI|Radeon|NVIDIA|GeForce/i.test(l)) ?? gpuLines[0];
+      if (preferred) {
+        const afterColon = preferred.split(':').slice(2).join(':').replace(/\(rev [0-9a-f]+\)/i, '').trim();
+        if (afterColon) {
+          gpuName = afterColon;
+          if (vendor === 'unknown') {
+            vendor = detectGpuVendorFromStrings(afterColon, '');
+          }
+        }
+      }
+    }
+  }
+
+  let refreshRateHz = 60;
+  try {
+    const hz = screen.getPrimaryDisplay().displayFrequency;
+    if (hz && hz > 0) refreshRateHz = Math.round(hz);
+  } catch {
+    // ignore if screen not ready
+  }
+
+  const activePower = (await execQuick('powerprofilesctl', ['get'])) || 'Standard';
+  const powerList = await execQuick('powerprofilesctl', ['list']);
+  const hasHighPerfPowerPlan = /performance:/i.test(powerList);
+  const gameModeEnabled = fs.existsSync('/usr/bin/gamemoded') || fs.existsSync('/usr/bin/gamemoderun');
+
+  return {
+    gpu: {
+      vendor,
+      name: gpuName,
+      driverVersion,
+      vramMB,
+      adlxAvailable: false,
+      nvapiAvailable: false,
+      supportedFeatures: {
+        antiLag: false,
+        afmf: false,
+        imageSharpening: false,
+        enhancedSync: false,
+        boost: false,
+        chill: false,
+        frtc: false,
+        rsr: false,
+        nvDrs: false,
+      },
+    },
+    cpuName,
+    cpuCores,
+    ramGB,
+    refreshRateHz,
+    gameModeEnabled,
+    hagsEnabled: false,
+    activePowerPlanName: activePower,
+    hasHighPerfPowerPlan,
+    platform: 'linux',
+  };
+}
+
 export async function getSystemOptimizationInfo(forceRefresh = false): Promise<SystemOptimizationInfo> {
   if (cachedSystemInfo && !forceRefresh) return cachedSystemInfo;
+
+  if (process.platform === 'linux') {
+    cachedSystemInfo = await getLinuxSystemOptimizationInfo();
+    return cachedSystemInfo;
+  }
 
   const probeScript = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -1010,6 +1148,7 @@ $allSchemes = (powercfg /list) -join "\`n"
     hagsEnabled: parsed.hags ?? false,
     activePowerPlanName,
     hasHighPerfPowerPlan,
+    platform: process.platform,
   };
 
   return cachedSystemInfo;
@@ -1100,6 +1239,17 @@ foreach ($exe in $exes) {
 }
 
 async function switchToHighPerfPowerPlan(): Promise<{ previousGuid?: string; switched: boolean }> {
+  if (process.platform === 'linux') {
+    const prev = await execQuick('powerprofilesctl', ['get'], 3000);
+    if (!prev || prev === 'performance') return { switched: false };
+    const list = await execQuick('powerprofilesctl', ['list'], 3000);
+    if (!/performance:/i.test(list)) return { switched: false };
+    return await new Promise((resolve) => {
+      execFile('powerprofilesctl', ['set', 'performance'], { timeout: 3000 }, (err) => {
+        resolve(err ? { switched: false } : { previousGuid: prev, switched: true });
+      });
+    });
+  }
   const ps = `
 $active = (powercfg /getactivescheme) -join ' '
 $m = [regex]::Match($active, '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})')
@@ -1126,11 +1276,23 @@ if ($target -ne '' -and $target -ne $prev.ToLower()) {
 
 async function restorePowerPlan(guid: string): Promise<void> {
   if (!guid) return;
+  if (process.platform === 'linux') {
+    await execQuick('powerprofilesctl', ['set', guid], 3000);
+    return;
+  }
   await runPowerShellEncoded(`powercfg /setactive ${guid} | Out-Null`, 5000);
 }
 
 function restorePowerPlanSync(guid: string): void {
   if (!guid) return;
+  if (process.platform === 'linux') {
+    try {
+      execFileSync('powerprofilesctl', ['set', guid], { timeout: 2500 });
+    } catch {
+      // ignore
+    }
+    return;
+  }
   runPowerShellEncodedSync(`powercfg /setactive ${guid} | Out-Null`, 4000);
 }
 

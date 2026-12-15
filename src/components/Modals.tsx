@@ -36,7 +36,19 @@ import { HoYoStarLogo } from './PlatformIcons';
    ============================================================ */
 interface SettingsModalProps {
   settings: LauncherSettings;
-  scanMeta: Pick<ScanResult, 'steamPath' | 'steamCount' | 'epicCount' | 'customCount' | 'hypeCount'>;
+  scanMeta: Pick<
+    ScanResult,
+    | 'steamPath'
+    | 'heroicPath'
+    | 'lutrisPath'
+    | 'steamCount'
+    | 'epicCount'
+    | 'heroicCount'
+    | 'lutrisCount'
+    | 'robloxCount'
+    | 'customCount'
+    | 'hypeCount'
+  >;
   onClose: () => void;
   onUpdateSettings: (partial: Partial<LauncherSettings>) => Promise<void>;
   onRescan: () => Promise<void>;
@@ -56,6 +68,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   );
   const [rescanning, setRescanning] = useState(false);
   const [storage, setStorage] = useState<StorageOverview | null>(null);
+  const isLinux = window.auroraApi.platform === 'linux';
 
   useEffect(() => {
     if (tab === 'storage' && !storage) {
@@ -152,7 +165,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="setting-card">
                   <div>
-                    <div className="setting-label">Automatisch mit Windows starten</div>
+                    <div className="setting-label">
+                      {isLinux ? 'Automatisch beim Systemstart starten' : 'Automatisch mit Windows starten'}
+                    </div>
                     <div className="setting-desc">
                       Bei aktivem Hintergrund-Tracking startet AuroraPlay ohne Fenster.
                     </div>
@@ -228,6 +243,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           style={{ width: `${pct(storage.epicBytes)}%` }}
                           title={`Epic Games: ${formatBytes(storage.epicBytes)}`}
                         />
+                        {storage.heroicBytes > 0 && (
+                          <div
+                            className="storage-seg heroic"
+                            style={{ width: `${pct(storage.heroicBytes)}%` }}
+                            title={`Heroic: ${formatBytes(storage.heroicBytes)}`}
+                          />
+                        )}
+                        {storage.lutrisBytes > 0 && (
+                          <div
+                            className="storage-seg lutris"
+                            style={{ width: `${pct(storage.lutrisBytes)}%` }}
+                            title={`Lutris: ${formatBytes(storage.lutrisBytes)}`}
+                          />
+                        )}
+                        {storage.robloxBytes > 0 && (
+                          <div
+                            className="storage-seg roblox"
+                            style={{ width: `${pct(storage.robloxBytes)}%` }}
+                            title={`Roblox: ${formatBytes(storage.robloxBytes)}`}
+                          />
+                        )}
                         <div
                           className="storage-seg custom"
                           style={{ width: `${pct(storage.customBytes)}%` }}
@@ -249,6 +285,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <span className="legend-dot epic" />
                           <span>Epic Games: <strong>{formatBytes(storage.epicBytes)}</strong></span>
                         </div>
+                        {storage.heroicBytes > 0 && (
+                          <div className="legend-item">
+                            <span className="legend-dot heroic" />
+                            <span>Heroic: <strong>{formatBytes(storage.heroicBytes)}</strong></span>
+                          </div>
+                        )}
+                        {storage.lutrisBytes > 0 && (
+                          <div className="legend-item">
+                            <span className="legend-dot lutris" />
+                            <span>Lutris: <strong>{formatBytes(storage.lutrisBytes)}</strong></span>
+                          </div>
+                        )}
+                        {storage.robloxBytes > 0 && (
+                          <div className="legend-item">
+                            <span className="legend-dot roblox" />
+                            <span>Roblox: <strong>{formatBytes(storage.robloxBytes)}</strong></span>
+                          </div>
+                        )}
                         <div className="legend-item">
                           <span className="legend-dot custom" />
                           <span>Eigene Spiele: <strong>{formatBytes(storage.customBytes)}</strong></span>
@@ -323,7 +377,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div>
                       <div className="setting-label">Epic Games Bibliotheksordner</div>
                       <div className="setting-desc">
-                        Standard-Manifeste & Ordner werden automatisch erkannt ({scanMeta.epicCount} Spiele).
+                        {isLinux
+                          ? `Heroic / Legendary & eigene Ordner werden automatisch erkannt (${scanMeta.epicCount} Spiele).`
+                          : `Standard-Manifeste & Ordner werden automatisch erkannt (${scanMeta.epicCount} Spiele).`}
                       </div>
                     </div>
                     <button className="hoyo-btn-secondary" onClick={handleAddEpicDir}>
@@ -359,6 +415,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ))}
                     </div>
                   )}
+                </div>
+
+                {isLinux && (
+                  <>
+                    <div className="setting-card-col">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <div className="setting-label">Heroic Games Launcher (Epic, GOG, Amazon, Sideload)</div>
+                          <div className="setting-desc">
+                            {scanMeta.heroicPath
+                              ? `Erkannt unter: ${scanMeta.heroicPath} (${scanMeta.heroicCount} Spiele) — startet über Heroic inkl. Proton/Wine & EAC/BattlEye-Runtime.`
+                              : 'Nicht erkannt — installiere heroic-games-launcher-bin (AUR) oder Flatpak com.heroicgameslauncher.hgl.'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="setting-card-col">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                          <div className="setting-label">Lutris (Wine / Proton / UMU & Anti-Cheat-Runtimes)</div>
+                          <div className="setting-desc">
+                            {scanMeta.lutrisPath
+                              ? `Erkannt unter: ${scanMeta.lutrisPath} (${scanMeta.lutrisCount} Spiele) — startet direkt über lutris:rungameid inkl. Prefix & EAC/BattlEye.`
+                              : 'Nicht erkannt — installiere Lutris per sudo pacman -S lutris oder Flatpak net.lutris.Lutris.'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="setting-card-col">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div className="setting-label">Roblox</div>
+                      <div className="setting-desc">
+                        {scanMeta.robloxCount > 0
+                          ? isLinux
+                            ? 'Roblox erkannt (Sober / Vinegar auf Linux).'
+                            : 'Roblox Player / Bloxstrap erkannt.'
+                          : isLinux
+                            ? 'Nicht erkannt — installiere Sober (Flatpak org.vinegarhq.Sober) für Roblox auf Arch Linux.'
+                            : 'Nicht erkannt — installiere Roblox Player oder Bloxstrap.'}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </>
             )}
@@ -481,11 +584,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <div style={{ fontSize: 18, fontWeight: 800 }}>AuroraPlay</div>
                     <div className="setting-desc">
-                      Dein Unified Game Launcher für Steam, Epic Games & Hype Games • Version 1.3.0
+                      Dein Unified Game Launcher für Steam, Epic, Heroic, Lutris & Roblox • {isLinux ? 'Linux' : 'Windows'}
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: 10 }}>
                   <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
                     <div style={{ fontSize: 20, fontWeight: 800, color: '#66c0f4' }}>
                       {scanMeta.steamCount}
@@ -496,13 +599,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div style={{ fontSize: 20, fontWeight: 800, color: '#ffffff' }}>
                       {scanMeta.epicCount}
                     </div>
-                    <div className="setting-desc">Epic Games</div>
+                    <div className="setting-desc">Epic</div>
+                  </div>
+                  {(isLinux || scanMeta.heroicCount > 0) && (
+                    <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#22d3ee' }}>
+                        {scanMeta.heroicCount}
+                      </div>
+                      <div className="setting-desc">Heroic</div>
+                    </div>
+                  )}
+                  {(isLinux || scanMeta.lutrisCount > 0) && (
+                    <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#f59e0b' }}>
+                        {scanMeta.lutrisCount}
+                      </div>
+                      <div className="setting-desc">Lutris</div>
+                    </div>
+                  )}
+                  <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: '#38bdf8' }}>
+                      {scanMeta.robloxCount}
+                    </div>
+                    <div className="setting-desc">Roblox</div>
                   </div>
                   <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
                     <div style={{ fontSize: 20, fontWeight: 800, color: '#c084fc' }}>
                       {scanMeta.hypeCount}
                     </div>
-                    <div className="setting-desc">Hype Games</div>
+                    <div className="setting-desc">Hype</div>
                   </div>
                   <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
                     <div style={{ fontSize: 20, fontWeight: 800, color: '#ffd13b' }}>
@@ -727,7 +852,7 @@ export const CustomizeGameModal: React.FC<CustomizeGameModalProps> = ({ game, on
               />
             </div>
 
-            {game.platform === 'custom' && (
+            {(game.platform === 'custom' || game.platform === 'roblox') && (
               <div className="form-field">
                 <label className="form-label">Startparameter (optional)</label>
                 <input
@@ -777,6 +902,7 @@ export const AddCustomGameModal: React.FC<AddCustomGameModalProps> = ({ onClose,
   const [videoUrl, setVideoUrl] = useState('');
   const [newsFeedUrl, setNewsFeedUrl] = useState('');
   const [saving, setSaving] = useState(false);
+  const isLinux = window.auroraApi.platform === 'linux';
 
   const pickExe = async () => {
     const res = await window.auroraApi.pickFile('exe');
@@ -809,7 +935,7 @@ export const AddCustomGameModal: React.FC<AddCustomGameModalProps> = ({ onClose,
         <div className="modal-header">
           <h3 className="modal-title">
             <Gamepad2 size={18} color="#FFD13B" />
-            <span>Eigenes Spiel (.exe) hinzufügen</span>
+            <span>{isLinux ? 'Eigenes Spiel hinzufügen' : 'Eigenes Spiel (.exe) hinzufügen'}</span>
           </h3>
           <button className="modal-close-btn" onClick={onClose}>
             <X size={17} />
@@ -819,13 +945,15 @@ export const AddCustomGameModal: React.FC<AddCustomGameModalProps> = ({ onClose,
         <div className="modal-body modal-scroll">
           <div className="form-grid">
             <div className="form-field">
-              <label className="form-label">Programm-Datei (.exe) *</label>
+              <label className="form-label">
+                {isLinux ? 'Ausführbare Programm-Datei *' : 'Programm-Datei (.exe) *'}
+              </label>
               <div className="form-row">
                 <input
                   className="hoyo-input"
                   value={executablePath}
                   onChange={(e) => setExecutablePath(e.target.value)}
-                  placeholder="C:\Spiele\MeinSpiel\Game.exe"
+                  placeholder={isLinux ? '/home/user/Games/MeinSpiel/game.x86_64' : 'C:\\Spiele\\MeinSpiel\\Game.exe'}
                 />
                 <button className="hoyo-btn-gold" onClick={() => void pickExe()}>
                   <FolderOpen size={15} />

@@ -100,6 +100,33 @@ export const EpicIcon: React.FC<{ size?: number; className?: string }> = ({
   </svg>
 );
 
+export const HeroicIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 15,
+  className,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <path d="M12 2.2 4 5.5v6.4c0 4.9 3.4 9.3 8 10.6 4.6-1.3 8-5.7 8-10.6V5.5l-8-3.3Zm-1.2 4.3h2.4l.7 6.8h-3.8l.7-6.8Zm.1 8.4h2.2l-.3 2.5h-1.6l-.3-2.5Z" />
+  </svg>
+);
+
+export const LutrisIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 15,
+  className,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm-3.6 5.3a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8Zm7.2 0a1.9 1.9 0 1 1 0 3.8 1.9 1.9 0 0 1 0-3.8ZM12 18.2c-2.6 0-4.7-1.4-5.4-3.4h10.8c-.7 2-2.8 3.4-5.4 3.4Z" />
+  </svg>
+);
+
+export const RobloxIcon: React.FC<{ size?: number; className?: string }> = ({
+  size = 15,
+  className,
+}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <path d="M6.4 2.2 21.8 6.3 17.6 21.8 2.2 17.7 6.4 2.2Zm3.9 7.6-1.3 4.8 4.8 1.3 1.3-4.8-4.8-1.3Z" />
+  </svg>
+);
+
 export const CustomPcIcon: React.FC<{ size?: number; className?: string }> = ({
   size = 15,
   className,
@@ -125,6 +152,9 @@ export const PlatformBadgeIcon: React.FC<{ platform: GamePlatform; size?: number
 }) => {
   if (platform === 'steam') return <SteamIcon size={size} />;
   if (platform === 'epic') return <EpicIcon size={size} />;
+  if (platform === 'heroic') return <HeroicIcon size={size} />;
+  if (platform === 'lutris') return <LutrisIcon size={size} />;
+  if (platform === 'roblox') return <RobloxIcon size={size} />;
   if (platform === 'hype') return <HypeSparkleIcon size={size} />;
   return <CustomPcIcon size={size} />;
 };

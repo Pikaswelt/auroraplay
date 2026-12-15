@@ -1,6 +1,6 @@
 # AuroraPlay
 
-A high-performance, unified desktop game launcher built with **Electron, React 19, TypeScript, and Vite**. AuroraPlay automatically discovers your installed **Steam** and **Epic Games** libraries alongside any **custom `.exe` games**, presenting them in a sleek, frameless showcase interface with live animated video backgrounds, news feeds, gamepad navigation, and PC storage analytics.
+A high-performance, unified desktop game launcher built with **Electron, React 19, TypeScript, and Vite** for **Windows** and **Arch Linux**. AuroraPlay automatically discovers your installed **Steam**, **Epic Games**, **Heroic Games Launcher** (Epic, GOG, Amazon & Sideload), **Lutris** (Wine/Proton/UMU), and **Roblox** (Roblox Player / Bloxstrap / Fishstrap / Microsoft Store on Windows + Sober / Vinegar on Arch Linux) libraries alongside any **custom games**, presenting them in a sleek, frameless showcase interface with live animated video backgrounds, news feeds, gamepad navigation, and PC storage analytics.
 
 ## AuroraPlay Trailer
 
@@ -14,8 +14,8 @@ The library artwork illustrates example games and isn't a screenshot of a user's
 
 ## Features
 
-- **Unified Game Discovery & Rich Epic Games Support:** Automatically scans all Steam libraries (playtime, last played, size, local artwork) and Epic Games installations (including real `LastPlayedGame` timestamps from `GameUserSettings.ini`, game versions, and universal HD artwork, trailers & news enrichment), plus full support for custom `.exe` games with launch arguments.
-- **Automatic Live Playtime Tracker:** Tracks play sessions automatically for **Custom `.exe`**, **Epic Games**, and **Steam** games launched through AuroraPlay — including live `"Läuft gerade…"` status and persistent minute-by-minute saving.
+- **Unified Game Discovery (Steam, Epic, Heroic, Lutris & Roblox):** Automatically scans Steam libraries (native & Flatpak), Epic Games (official Windows manifests + standalone Legendary), **Heroic Games Launcher** (Epic, GOG, Amazon & Sideloaded apps — native & Flatpak, launching headless via `--no-gui` with Heroic's Wine/Proton & EAC/BattlEye runtimes), **Lutris** (`pga.db` + game YAML configs — native & Flatpak, launching via `lutris:rungameid` with configured prefixes & EAC/BattlEye runtimes), and **Roblox** (Roblox Player, Bloxstrap, Fishstrap, Microsoft Store on Windows; **Sober** & Vinegar on Arch Linux).
+- **Automatic Live Playtime Tracker:** Tracks play sessions automatically for **Steam**, **Epic Games**, **Heroic**, **Lutris**, **Roblox**, and **Custom** games on both Windows and Linux (`/proc` native + Proton/Wine `.exe` detection) — including live `"Läuft gerade…"` status and persistent minute-by-minute saving.
 - **Live Animated Video Backgrounds:** Automatically streams official game trailers (HLS via lazy-loaded `hls.js` or native MP4/WebM) or custom local video wallpapers with hardware-accelerated decoding, quality presets (`Auto`, `High`, `Medium`, `Low`), visual presets (`Vivid`, `Balanced`, `Soft`), mute/unmute, and play/pause controls.
 - **Zero-Overhead GPU Parallax:** Smooth mouse-reactive background parallax driven via `requestAnimationFrame` and CSS custom properties with zero React re-renders.
 - **News & Banner Carousel:** Fetches live game news, patch notes, and screenshots directly from Steam & Epic APIs with an in-app article reader and disk caching.
@@ -34,12 +34,30 @@ The library artwork illustrates example games and isn't a screenshot of a user's
 
 ### Windows Installer / Portable (Recommended)
 
-Download the latest Windows installer (`AuroraPlay-*-nsis.exe`) or portable executable (`AuroraPlay-*-portable.exe`) directly from the [GitHub Releases](https://github.com/Pikaswelt/auroraplay/releases) page.
+Download the latest Windows installer (`AuroraPlay-*-Setup.exe`) or portable executable (`AuroraPlay-*-Portable.exe`) directly from the [GitHub Releases](https://github.com/Pikaswelt/auroraplay/releases) page.
+
+### Arch Linux (`.pacman` / `AppImage` / `PKGBUILD`)
+
+1. **Pacman package (Recommended on Arch / EndeavourOS / CachyOS / Manjaro):**
+   Download `AuroraPlay-*-arch-x64.pacman` from [GitHub Releases](https://github.com/Pikaswelt/auroraplay/releases) and install with:
+   ```bash
+   sudo pacman -U AuroraPlay-*-arch-x64.pacman
+   ```
+2. **Build native Arch package via `PKGBUILD`:**
+   ```bash
+   cd packaging/arch
+   makepkg -si
+   ```
+3. **AppImage:** Download `AuroraPlay-*-linux-x64.AppImage`, make it executable (`chmod +x`), and run.
+
+> **Roblox on Arch Linux:** Install [Sober](https://sober.vinegarhq.org/) (`flatpak install flathub org.vinegarhq.Sober`). AuroraPlay automatically detects Sober, launches it directly, fetches Roblox Announcements news, and tracks live playtime.
+>
+> **Heroic & Lutris on Arch Linux:** Install `lutris` (`sudo pacman -S lutris`) and/or `heroic-games-launcher-bin` (AUR / Flatpak). AuroraPlay automatically scans installed Heroic (Epic, GOG, Amazon, Sideload) and Lutris libraries and launches games directly through Heroic/Lutris so your Wine/Proton-GE prefixes and Linux EAC/BattlEye runtimes work seamlessly.
 
 ### Build from Source
 
 - **Node.js** 20+
-- **Windows 10 / 11** (Steam & Epic Games auto-detection uses Windows paths/registry)
+- **Windows 10 / 11** or **Arch Linux** (X11 & Wayland supported)
 
 ```bash
 git clone https://github.com/Pikaswelt/auroraplay.git
@@ -48,10 +66,12 @@ npm install
 npm run start:build
 ```
 
-To build Windows `.exe` binaries locally:
+To build distribution packages locally:
 
 ```bash
-npm run dist:win
+npm run dist:win     # Windows NSIS + Portable
+npm run dist:linux   # Arch Linux .pacman + Linux AppImage
+npm run dist:arch    # Arch Linux .pacman only
 ```
 
 ### Scripts

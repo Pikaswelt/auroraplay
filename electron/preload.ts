@@ -15,8 +15,13 @@ export interface ScanResult {
   runningGameIds: string[];
   games: GameEntry[];
   steamPath: string | null;
+  heroicPath: string | null;
+  lutrisPath: string | null;
   epicCount: number;
   steamCount: number;
+  heroicCount: number;
+  lutrisCount: number;
+  robloxCount: number;
   customCount: number;
   hypeCount: number;
 }
@@ -29,6 +34,7 @@ export interface PickFileResult {
 }
 
 export interface AuroraApi {
+  platform: string;
   scanGames: () => Promise<ScanResult>;
   getStorageOverview: () => Promise<import('./types').StorageOverview>;
   uninstallGame: (game: GameEntry) => Promise<{ ok: boolean; error?: string }>;
@@ -75,6 +81,7 @@ export interface AuroraApi {
 }
 
 const api: AuroraApi = {
+  platform: process.platform,
   scanGames: () => ipcRenderer.invoke('games:scan'),
   getStorageOverview: () => ipcRenderer.invoke('system:storage'),
   uninstallGame: (game) => ipcRenderer.invoke('games:uninstall', game),

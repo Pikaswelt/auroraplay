@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="rbxBg" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <linearGradient id="rbxTile" x1="48" y1="44" x2="212" y2="212" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="48" fill="url(#rbxBg)"/>
+  <circle cx="204" cy="48" r="88" fill="#38bdf8" opacity="0.14"/>
+  <path
+    d="M78.5 37L218.5 74.5L181 214.5L41 177L78.5 37ZM112.5 102.5L101 145.5L144 157L155.5 114L112.5 102.5Z"
+    fill="url(#rbxTile)"
+  />
+</svg>

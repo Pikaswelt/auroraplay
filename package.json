@@ -1,9 +1,10 @@
 {
   "name": "auroraplay",
-  "version": "1.7.1",
-  "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games & Custom Games",
+  "version": "1.8.0",
+  "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games, Roblox & Custom Games",
   "main": "dist-electron/main.cjs",
   "author": "Chris",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev:renderer": "vite",
@@ -12,7 +13,10 @@
     "build": "npm run build:renderer && npm run build:electron",
     "start": "electron .",
     "start:build": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win --publish never"
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:linux": "npm run build && electron-builder --linux pacman AppImage --publish never",
+    "dist:arch": "npm run build && electron-builder --linux pacman --publish never",
+    "test:linux": "node tests/linux-and-roblox.mjs"
   },
   "build": {
     "appId": "com.auroraplay.launcher",
@@ -29,6 +33,9 @@
       "assets/silver-palace-logo.svg",
       "assets/ananta-logo.svg",
       "assets/fortnite-logo.svg",
+      "assets/roblox-logo.svg",
+      "assets/roblox-icon.svg",
+      "assets/roblox-hero.svg",
       "package.json"
     ],
     "asarUnpack": [
@@ -71,6 +78,47 @@
     },
     "portable": {
       "artifactName": "AuroraPlay-${version}-Portable.${ext}"
+    },
+    "linux": {
+      "icon": "assets/auroraplay-icon.png",
+      "category": "Game",
+      "executableName": "auroraplay",
+      "maintainer": "Pikaswelt <https://github.com/Pikaswelt/auroraplay>",
+      "desktop": {
+        "Name": "AuroraPlay",
+        "Comment": "Unified Desktop Game Launcher for Steam, Epic Games, Roblox & Custom Games",
+        "Categories": "Game;",
+        "StartupWMClass": "auroraplay"
+      },
+      "target": [
+        {
+          "target": "pacman",
+          "arch": ["x64"]
+        },
+        {
+          "target": "AppImage",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "pacman": {
+      "artifactName": "AuroraPlay-${version}-arch-${arch}.${ext}",
+      "fpm": [
+        "--description",
+        "High-Performance Unified Desktop Game Launcher for Steam, Epic Games, Roblox & Custom Games"
+      ],
+      "depends": [
+        "gtk3",
+        "nss",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "libsecret"
+      ]
+    },
+    "appImage": {
+      "artifactName": "AuroraPlay-${version}-linux-${arch}.${ext}"
     }
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { app } from 'electron';
@@ -59,27 +60,57 @@ let cachedSteamPath: string | null | undefined = undefined;
 
 export function detectSteamPath(): string | null {
   if (cachedSteamPath !== undefined) return cachedSteamPath;
+
+  if (process.platform === 'linux') {
+    const home = os.homedir();
+    const linuxCandidates = [
+      path.join(home, '.local', 'share', 'Steam'),
+      path.join(home, '.steam', 'steam'),
+      path.join(home, '.steam', 'root'),
+      path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam'),
+      path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.steam', 'steam'),
+      path.join(home, 'snap', 'steam', 'common', '.local', 'share', 'Steam'),
+    ];
+    // Prefer a candidate that actually contains steamapps
+    for (const c of linuxCandidates) {
+      if (fs.existsSync(path.join(c, 'steamapps'))) {
+        cachedSteamPath = c;
+        return c;
+      }
+    }
+    for (const c of linuxCandidates) {
+      if (fs.existsSync(c)) {
+        cachedSteamPath = c;
+        return c;
+      }
+    }
+    cachedSteamPath = null;
+    return null;
+  }
+
   const fallbacks = [
     'C:\\Program Files (x86)\\Steam',
     'C:\\Program Files\\Steam',
     'D:\\Steam',
   ];
-  try {
-    const out = execFileSync(
-      'reg',
-      ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
-      { encoding: 'utf8', windowsHide: true }
-    );
-    const match = out.match(/SteamPath\s+REG_SZ\s+(.+)/i);
-    if (match?.[1]) {
-      const candidate = path.normalize(match[1].trim());
-      if (fs.existsSync(candidate)) {
-        cachedSteamPath = candidate;
-        return candidate;
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync(
+        'reg',
+        ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
+        { encoding: 'utf8', windowsHide: true }
+      );
+      const match = out.match(/SteamPath\s+REG_SZ\s+(.+)/i);
+      if (match?.[1]) {
+        const candidate = path.normalize(match[1].trim());
+        if (fs.existsSync(candidate)) {
+          cachedSteamPath = candidate;
+          return candidate;
+        }
       }
+    } catch {
+      // ignore registry errors and use fallback
     }
-  } catch {
-    // ignore registry errors and use fallback
   }
   for (const fb of fallbacks) {
     if (fs.existsSync(fb)) {
@@ -100,7 +131,8 @@ function getSteamLibraryFolders(steamPath: string): string[] {
       const regex = /"path"\s+"([^"]+)"/gi;
       let m: RegExpExecArray | null;
       while ((m = regex.exec(content)) !== null) {
-        const p = path.normalize(m[1].replace(/\\\\/g, '\\'));
+        const rawPath = process.platform === 'win32' ? m[1].replace(/\\\\/g, '\\') : m[1].replace(/\\\\/g, '/');
+        const p = path.normalize(rawPath);
         if (fs.existsSync(p)) libs.add(p);
       }
     } catch {
@@ -333,7 +365,7 @@ function scanSteamGames(settings: LauncherSettings): GameEntry[] {
 const exeIconCache = new Map<string, string | undefined>();
 
 async function extractExeIconDataUrl(exePath: string): Promise<string | undefined> {
-  if (!exePath) return undefined;
+  if (!exePath || process.platform !== 'win32') return undefined;
   const key = exePath.toLowerCase();
   if (exeIconCache.has(key)) return exeIconCache.get(key);
   try {
@@ -351,16 +383,45 @@ async function extractExeIconDataUrl(exePath: string): Promise<string | undefine
   }
 }
 
+const LINUX_NON_GAME_EXTENSIONS = new Set([
+  '.so', '.dll', '.dylib', '.a', '.o', '.pak', '.vpk', '.pck', '.wad', '.bsa', '.ba2',
+  '.txt', '.md', '.rst', '.json', '.xml', '.yml', '.yaml', '.cfg', '.ini', '.conf', '.log',
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.tga', '.dds',
+  '.ogg', '.wav', '.mp3', '.flac', '.mp4', '.webm', '.mkv', '.bik', '.bk2',
+  '.html', '.css', '.js', '.mjs', '.cjs', '.ts', '.py', '.lua', '.rb', '.pl',
+  '.zip', '.tar', '.gz', '.bz2', '.xz', '.zst', '.7z', '.rar', '.dat', '.db', '.sqlite',
+  '.desktop', '.acf', '.vdf', '.manifest', '.pdb', '.sym', '.debug', '.ttf', '.otf', '.woff', '.woff2',
+]);
+
+function isLinuxExecutableCandidate(filePath: string): boolean {
+  const base = path.basename(filePath).toLowerCase();
+  if (base.endsWith('.exe')) return true;
+  if (/\.so(\.\d+)*$/.test(base)) return false;
+  const ext = path.extname(base);
+  if (ext && LINUX_NON_GAME_EXTENSIONS.has(ext)) return false;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size < 4096) return false;
+    return (st.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 export function findGameExecutables(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const skip = /unins|crash|redist|setup|prereq|report|helper|launcher|overlay|anticheat|easyanticheat|battleye|bootstrapper|update|7z|vc_redist|monitor/i;
-  const files = walkFilesShallow(dir, 6).filter(
-    (f) => f.toLowerCase().endsWith('.exe') && !skip.test(path.basename(f))
-  );
-  // Prefer Shipping binaries and largest exes first
+  const isLinux = process.platform === 'linux';
+  const files = walkFilesShallow(dir, 6).filter((f) => {
+    const base = path.basename(f);
+    if (skip.test(base)) return false;
+    if (isLinux) return isLinuxExecutableCandidate(f);
+    return f.toLowerCase().endsWith('.exe');
+  });
+  // Prefer Shipping / x86_64 binaries and largest executables first
   files.sort((a, b) => {
-    const aShip = /shipping/i.test(a) ? 1 : 0;
-    const bShip = /shipping/i.test(b) ? 1 : 0;
+    const aShip = /shipping|\.x86_64$/i.test(a) ? 1 : 0;
+    const bShip = /shipping|\.x86_64$/i.test(b) ? 1 : 0;
     if (aShip !== bShip) return bShip - aShip;
     try {
       return fs.statSync(b).size - fs.statSync(a).size;
@@ -515,9 +576,9 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
   const seenKeys = new Set<string>();
   const epicLastPlayed = readEpicLastPlayedMap();
 
-  // 1) Official Epic Manifests
+  // 1) Official Epic Manifests (Windows)
   const manifestsDir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
-  if (fs.existsSync(manifestsDir)) {
+  if (process.platform === 'win32' && fs.existsSync(manifestsDir)) {
     try {
       const items = fs.readdirSync(manifestsDir).filter((f) => f.endsWith('.item'));
       for (const item of items) {
@@ -600,27 +661,100 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
     }
   }
 
+  // 1b) Linux: standalone Legendary CLI installed.json (Heroic-managed Epic/GOG/Amazon/Sideload are scanned in scanHeroicGames)
+  if (process.platform === 'linux') {
+    const home = os.homedir();
+    const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, '.config');
+    const standaloneLegendary = path.join(xdgConfig, 'legendary', 'installed.json');
+
+    if (fs.existsSync(standaloneLegendary)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(standaloneLegendary, 'utf8')) as Record<
+          string,
+          {
+            app_name?: string;
+            title?: string;
+            install_path?: string;
+            executable?: string;
+            install_size?: number;
+            version?: string;
+            is_dlc?: boolean;
+          }
+        >;
+        for (const [key, entry] of Object.entries(parsed)) {
+          if (!entry || entry.is_dlc) continue;
+          const appName = String(entry.app_name || key || '').trim();
+          const displayName = String(entry.title || appName).trim();
+          const installDir = String(entry.install_path || '').trim();
+          if (!appName || !displayName || !installDir || !fs.existsSync(installDir)) continue;
+
+          const normKey = displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (seenKeys.has(normKey)) continue;
+          seenKeys.add(normKey);
+          seenDirs.add(path.normalize(installDir).toLowerCase());
+
+          const known = KNOWN_EPIC_ARTWORK[normKey];
+          const fortniteLogo = resolveAssetFile('fortnite-logo.svg');
+          const launchExe = entry.executable ? path.join(installDir, entry.executable) : undefined;
+          const exePath = launchExe && fs.existsSync(launchExe) ? launchExe : findPrimaryExecutable(installDir);
+          const splash = findLocalSplash(installDir);
+          const rawSize = Number(entry.install_size ?? 0) || 0;
+          const computedSize = rawSize > 0 ? rawSize : getDirectorySizeFast(installDir);
+
+          games.push({
+            id: `epic:${appName}`,
+            platform: 'epic',
+            appId: appName,
+            name: displayName,
+            installDir,
+            executablePath: exePath,
+            launchUri: `legendary://launch/${encodeURIComponent(appName)}`,
+            sizeBytes: computedSize,
+            version: typeof entry.version === 'string' ? entry.version.trim() : undefined,
+            heroUrl: known?.hero ?? splash ?? '',
+            heroFallbackUrl: splash ?? '',
+            logoUrl:
+              normKey === 'fortnite' && fs.existsSync(fortniteLogo)
+                ? toMediaUrl(fortniteLogo)
+                : undefined,
+            iconUrl: known?.icon ?? splash ?? '',
+            capsuleUrl: known?.capsule ?? known?.hero ?? splash ?? '',
+            storeUrl: known?.storeUrl ?? 'https://store.epicgames.com/de/',
+            communityUrl: known?.storeUrl ?? 'https://store.epicgames.com/de/',
+            accentColor: known?.accent,
+            pinned: false,
+            pinIndex: 9999,
+          });
+        }
+      } catch {
+        // skip unreadable legendary installed.json
+      }
+    }
+  }
+
   // 2) Scan Epic Games directories + LauncherInstalled.dat + Registry for Epic games
   const epicRoots = new Set<string>([
-    'C:\\Program Files\\Epic Games',
-    'D:\\Epic Games',
-    'E:\\Epic Games',
+    ...(process.platform === 'win32'
+      ? ['C:\\Program Files\\Epic Games', 'D:\\Epic Games', 'E:\\Epic Games']
+      : []),
     ...(settings.extraEpicDirs ?? []),
   ]);
 
-  try {
-    const installedDat = 'C:\\ProgramData\\Epic\\UnrealEngineLauncher\\LauncherInstalled.dat';
-    if (fs.existsSync(installedDat)) {
-      const dat = JSON.parse(fs.readFileSync(installedDat, 'utf8'));
-      const list = Array.isArray(dat?.InstallationList) ? dat.InstallationList : [];
-      for (const item of list) {
-        if (item?.InstallLocation && fs.existsSync(item.InstallLocation)) {
-          epicRoots.add(path.dirname(item.InstallLocation));
+  if (process.platform === 'win32') {
+    try {
+      const installedDat = 'C:\\ProgramData\\Epic\\UnrealEngineLauncher\\LauncherInstalled.dat';
+      if (fs.existsSync(installedDat)) {
+        const dat = JSON.parse(fs.readFileSync(installedDat, 'utf8'));
+        const list = Array.isArray(dat?.InstallationList) ? dat.InstallationList : [];
+        for (const item of list) {
+          if (item?.InstallLocation && fs.existsSync(item.InstallLocation)) {
+            epicRoots.add(path.dirname(item.InstallLocation));
+          }
         }
       }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
   }
 
   for (const root of epicRoots) {
@@ -810,15 +944,17 @@ async function detectSilverPalaceInstall(): Promise<{
     }
   }
 
-  // 2) Common install directories across drives
-  for (const drive of ['C:', 'D:', 'E:', 'F:']) {
-    candidates.push(
-      `${drive}\\Program Files\\SilverPalaceLauncherGlobal`,
-      `${drive}\\Program Files (x86)\\SilverPalaceLauncherGlobal`,
-      `${drive}\\SilverPalaceLauncherGlobal`,
-      `${drive}\\Games\\SilverPalaceLauncherGlobal`,
-      `${drive}\\Spiele\\SilverPalaceLauncherGlobal`
-    );
+  // 2) Common install directories across drives (Windows)
+  if (process.platform === 'win32') {
+    for (const drive of ['C:', 'D:', 'E:', 'F:']) {
+      candidates.push(
+        `${drive}\\Program Files\\SilverPalaceLauncherGlobal`,
+        `${drive}\\Program Files (x86)\\SilverPalaceLauncherGlobal`,
+        `${drive}\\SilverPalaceLauncherGlobal`,
+        `${drive}\\Games\\SilverPalaceLauncherGlobal`,
+        `${drive}\\Spiele\\SilverPalaceLauncherGlobal`
+      );
+    }
   }
 
   const seen = new Set<string>();
@@ -857,8 +993,240 @@ async function detectSilverPalaceInstall(): Promise<{
   return null;
 }
 
+export interface RobloxInstallInfo {
+  installDir: string;
+  executablePath?: string;
+  launchUri: string;
+  launchArgs?: string;
+  version?: string;
+  runtimeLabel: string;
+}
+
+function findNewestRobloxVersionExe(versionsDir: string): {
+  dir: string;
+  exe: string;
+  version: string;
+  mtimeMs: number;
+} | null {
+  if (!fs.existsSync(versionsDir)) return null;
+  let best: { dir: string; exe: string; version: string; mtimeMs: number } | null = null;
+  try {
+    const entries = fs.readdirSync(versionsDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const vDir = path.join(versionsDir, entry.name);
+      const playerExe = path.join(vDir, 'RobloxPlayerBeta.exe');
+      if (!fs.existsSync(playerExe)) continue;
+      let mtimeMs = 0;
+      try {
+        mtimeMs = fs.statSync(playerExe).mtimeMs;
+      } catch {
+        // ignore
+      }
+      if (!best || mtimeMs > best.mtimeMs) {
+        best = { dir: vDir, exe: playerExe, version: entry.name, mtimeMs };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return best;
+}
+
+export function detectRobloxInstall(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): RobloxInstallInfo | null {
+  if (platform === 'win32') {
+    const localAppData = env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local');
+
+    // 1) Bloxstrap & Fishstrap bootstrappers
+    for (const strap of ['Bloxstrap', 'Fishstrap'] as const) {
+      const strapDir = path.join(localAppData, strap);
+      const strapExe = path.join(strapDir, `${strap}.exe`);
+      if (fs.existsSync(strapExe)) {
+        const ver = findNewestRobloxVersionExe(path.join(strapDir, 'Versions'));
+        return {
+          installDir: ver?.dir ?? strapDir,
+          executablePath: strapExe,
+          launchUri: strapExe,
+          version: ver?.version ?? strap,
+          runtimeLabel: strap,
+        };
+      }
+    }
+
+    // 2) Official Roblox Desktop Player (LocalAppData & Program Files)
+    const versionRoots = [
+      path.join(localAppData, 'Roblox', 'Versions'),
+      'C:\\Program Files (x86)\\Roblox\\Versions',
+      'C:\\Program Files\\Roblox\\Versions',
+    ];
+    let bestOfficial: ReturnType<typeof findNewestRobloxVersionExe> = null;
+    for (const root of versionRoots) {
+      const found = findNewestRobloxVersionExe(root);
+      if (found && (!bestOfficial || found.mtimeMs > bestOfficial.mtimeMs)) {
+        bestOfficial = found;
+      }
+    }
+    if (bestOfficial) {
+      return {
+        installDir: bestOfficial.dir,
+        executablePath: bestOfficial.exe,
+        launchUri: bestOfficial.exe,
+        launchArgs: '--app',
+        version: bestOfficial.version,
+        runtimeLabel: 'Roblox Player',
+      };
+    }
+
+    // 3) Microsoft Store (UWP) Roblox
+    const packagesDir = path.join(localAppData, 'Packages');
+    if (fs.existsSync(packagesDir)) {
+      try {
+        const uwpDir = fs
+          .readdirSync(packagesDir, { withFileTypes: true })
+          .find((d) => d.isDirectory() && /^ROBLOXCORPORATION\.ROBLOX_/i.test(d.name));
+        if (uwpDir) {
+          return {
+            installDir: path.join(packagesDir, uwpDir.name),
+            launchUri: 'roblox:',
+            version: 'Microsoft Store',
+            runtimeLabel: 'Microsoft Store',
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return null;
+  }
+
+  if (platform === 'linux') {
+    // 1) Sober Flatpak (Standard Roblox runtime on Arch Linux & Linux desktops)
+    const soberFlatpakDirs = [
+      path.join(homeDir, '.local', 'share', 'flatpak', 'app', 'org.vinegarhq.Sober'),
+      '/var/lib/flatpak/app/org.vinegarhq.Sober',
+    ];
+    const soberFlatpakApp = soberFlatpakDirs.find((d) => fs.existsSync(d));
+    if (soberFlatpakApp) {
+      const soberDataDir = path.join(homeDir, '.var', 'app', 'org.vinegarhq.Sober');
+      const installDir = fs.existsSync(soberDataDir) ? soberDataDir : soberFlatpakApp;
+      return {
+        installDir,
+        launchUri: 'flatpak:org.vinegarhq.Sober',
+        version: 'Sober (Flatpak)',
+        runtimeLabel: 'Sober',
+      };
+    }
+
+    // 2) Native / AUR Sober binary
+    const nativeSoberBins = [
+      '/usr/bin/sober',
+      '/usr/local/bin/sober',
+      path.join(homeDir, '.local', 'bin', 'sober'),
+    ];
+    const soberBin = nativeSoberBins.find((b) => fs.existsSync(b));
+    if (soberBin) {
+      const soberDataDir = path.join(homeDir, '.var', 'app', 'org.vinegarhq.Sober');
+      const localShareSober = path.join(homeDir, '.local', 'share', 'sober');
+      const installDir = fs.existsSync(soberDataDir)
+        ? soberDataDir
+        : fs.existsSync(localShareSober)
+          ? localShareSober
+          : path.dirname(soberBin);
+      return {
+        installDir,
+        executablePath: soberBin,
+        launchUri: soberBin,
+        version: 'Sober',
+        runtimeLabel: 'Sober',
+      };
+    }
+
+    // 3) Vinegar fallback (Flatpak or native)
+    const vinegarFlatpakDirs = [
+      path.join(homeDir, '.local', 'share', 'flatpak', 'app', 'org.vinegarhq.Vinegar'),
+      '/var/lib/flatpak/app/org.vinegarhq.Vinegar',
+    ];
+    const vinegarFlatpakApp = vinegarFlatpakDirs.find((d) => fs.existsSync(d));
+    if (vinegarFlatpakApp) {
+      const vinegarDataDir = path.join(homeDir, '.var', 'app', 'org.vinegarhq.Vinegar');
+      return {
+        installDir: fs.existsSync(vinegarDataDir) ? vinegarDataDir : vinegarFlatpakApp,
+        launchUri: 'flatpak:org.vinegarhq.Vinegar',
+        launchArgs: 'player',
+        version: 'Vinegar (Flatpak)',
+        runtimeLabel: 'Vinegar',
+      };
+    }
+
+    const nativeVinegar = ['/usr/bin/vinegar', '/usr/local/bin/vinegar', path.join(homeDir, '.local', 'bin', 'vinegar')].find(
+      (b) => fs.existsSync(b)
+    );
+    if (nativeVinegar) {
+      return {
+        installDir: path.dirname(nativeVinegar),
+        executablePath: nativeVinegar,
+        launchUri: nativeVinegar,
+        launchArgs: 'player',
+        version: 'Vinegar',
+        runtimeLabel: 'Vinegar',
+      };
+    }
+  }
+
+  return null;
+}
+
+function scanRobloxGames(): GameEntry[] {
+  const roblox = detectRobloxInstall();
+  if (!roblox) return [];
+
+  const heroFile = resolveAssetFile('roblox-hero.svg');
+  const logoFile = resolveAssetFile('roblox-logo.svg');
+  const iconFile = resolveAssetFile('roblox-icon.svg');
+  const heroUrl = fs.existsSync(heroFile) ? toMediaUrl(heroFile) : '';
+  const logoUrl = fs.existsSync(logoFile) ? toMediaUrl(logoFile) : undefined;
+  const iconUrl = fs.existsSync(iconFile) ? toMediaUrl(iconFile) : heroUrl;
+
+  return [
+    {
+      id: 'roblox:player',
+      platform: 'roblox',
+      name: 'Roblox',
+      installDir: roblox.installDir,
+      executablePath: roblox.executablePath,
+      launchUri: roblox.launchUri,
+      launchArgs: roblox.launchArgs,
+      sizeBytes: getDirectorySizeFast(roblox.installDir),
+      version: roblox.version,
+      heroUrl,
+      heroFallbackUrl: heroUrl,
+      logoUrl,
+      iconUrl,
+      capsuleUrl: iconUrl,
+      headerUrl: heroUrl,
+      storeUrl: 'https://www.roblox.com/home',
+      communityUrl: 'https://devforum.roblox.com/',
+      hypeDeveloper: 'Roblox Corporation',
+      hypeTagline:
+        process.platform === 'linux'
+          ? `Entdecke Millionen interaktiver 3D-Erlebnisse mit Freunden — erkannt über ${roblox.runtimeLabel} auf Linux.`
+          : `Entdecke Millionen interaktiver 3D-Erlebnisse mit Freunden — direkt aus AuroraPlay starten (${roblox.runtimeLabel}).`,
+      accentColor: '#38BDF8',
+      isInstalled: true,
+      isCustom: false,
+      pinned: false,
+      pinIndex: 9999,
+    },
+  ];
+}
+
 async function scanExternalLaunchers(): Promise<GameEntry[]> {
-  const games: GameEntry[] = [];
+  const games: GameEntry[] = [...scanRobloxGames()];
 
   const silverPalace = await detectSilverPalaceInstall();
   if (silverPalace) {
@@ -900,12 +1268,717 @@ async function scanExternalLaunchers(): Promise<GameEntry[]> {
   return games;
 }
 
+interface HeroicLibraryMeta {
+  title?: string;
+  artCover?: string;
+  artSquare?: string;
+  artBackground?: string;
+  developer?: string;
+  description?: string;
+  storeUrl?: string;
+}
+
+function normalizeArtworkRef(raw?: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^(https?:|media:|data:)/i.test(trimmed)) return trimmed;
+  if (fs.existsSync(trimmed)) return toMediaUrl(trimmed);
+  return '';
+}
+
+function getHeroicInstallations(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): Array<{ configDir: string; isFlatpak: boolean }> {
+  if (platform !== 'linux') return [];
+  const xdgConfig = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
+  const candidates = [
+    { configDir: path.join(xdgConfig, 'heroic'), isFlatpak: false },
+    {
+      configDir: path.join(homeDir, '.var', 'app', 'com.heroicgameslauncher.hgl', 'config', 'heroic'),
+      isFlatpak: true,
+    },
+  ];
+  return candidates.filter((c) => fs.existsSync(c.configDir));
+}
+
+export function detectHeroicPath(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): string | null {
+  return getHeroicInstallations(platform, env, homeDir)[0]?.configDir ?? null;
+}
+
+function loadHeroicStoreCacheMeta(filePath: string): Map<string, HeroicLibraryMeta> {
+  const map = new Map<string, HeroicLibraryMeta>();
+  if (!fs.existsSync(filePath)) return map;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as
+      | { library?: unknown[]; games?: unknown[] }
+      | unknown[];
+    const list = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.library)
+        ? parsed.library
+        : Array.isArray(parsed?.games)
+          ? parsed.games
+          : [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const g = item as Record<string, unknown>;
+      const appName = String(g.app_name ?? g.appName ?? g.id ?? '').trim();
+      if (!appName) continue;
+      const extra = (g.extra && typeof g.extra === 'object' ? g.extra : null) as Record<string, unknown> | null;
+      const about = (extra?.about && typeof extra.about === 'object' ? extra.about : null) as Record<string, unknown> | null;
+      map.set(appName, {
+        title: typeof g.title === 'string' ? g.title.trim() : undefined,
+        artCover: normalizeArtworkRef(typeof g.art_cover === 'string' ? g.art_cover : undefined),
+        artSquare: normalizeArtworkRef(typeof g.art_square === 'string' ? g.art_square : undefined),
+        artBackground: normalizeArtworkRef(typeof g.art_background === 'string' ? g.art_background : undefined),
+        developer: typeof g.developer === 'string' ? g.developer.trim() : undefined,
+        description:
+          typeof about?.shortDescription === 'string'
+            ? about.shortDescription.trim()
+            : typeof about?.description === 'string'
+              ? about.description.trim()
+              : undefined,
+        storeUrl: typeof extra?.storeUrl === 'string' ? extra.storeUrl.trim() : undefined,
+      });
+    }
+  } catch {
+    // ignore malformed Heroic cache
+  }
+  return map;
+}
+
+function readHeroicGameRuntimeSummary(configDir: string, appName: string): {
+  runtimeTag?: string;
+  eacEnabled: boolean;
+  battlEyeEnabled: boolean;
+  customExe?: string;
+} {
+  const cfgPath = path.join(configDir, 'GamesConfig', `${appName}.json`);
+  if (!fs.existsSync(cfgPath)) return { eacEnabled: false, battlEyeEnabled: false };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Record<string, unknown>;
+    const gameCfg = ((parsed[appName] && typeof parsed[appName] === 'object'
+      ? parsed[appName]
+      : parsed) ?? {}) as Record<string, unknown>;
+    const eacEnabled = Boolean(gameCfg.eacRuntime || gameCfg.enableEACRuntime);
+    const battlEyeEnabled = Boolean(gameCfg.battlEyeRuntime || gameCfg.enableBattlEyeRuntime);
+    const wineVersion = gameCfg.wineVersion as { name?: string } | undefined;
+    const parts: string[] = [];
+    if (wineVersion?.name) parts.push(wineVersion.name.replace(/^Wine\s*-\s*/i, '').trim());
+    if (eacEnabled) parts.push('EAC Runtime');
+    if (battlEyeEnabled) parts.push('BattlEye Runtime');
+    const customExe =
+      typeof gameCfg.targetExe === 'string' && gameCfg.targetExe.trim()
+        ? gameCfg.targetExe.trim()
+        : undefined;
+    return {
+      runtimeTag: parts.length > 0 ? parts.join(' • ') : undefined,
+      eacEnabled,
+      battlEyeEnabled,
+      customExe,
+    };
+  } catch {
+    return { eacEnabled: false, battlEyeEnabled: false };
+  }
+}
+
+export function scanHeroicGames(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): GameEntry[] {
+  const installs = getHeroicInstallations(platform, env, homeDir);
+  if (installs.length === 0) return [];
+
+  const games: GameEntry[] = [];
+  const seenIds = new Set<string>();
+  const fortniteLogo = resolveAssetFile('fortnite-logo.svg');
+
+  const makeLaunchUri = (isFlatpak: boolean, runner: string, appName: string) =>
+    `${isFlatpak ? 'heroic-flatpak' : 'heroic'}://launch/${runner}/${encodeURIComponent(appName)}`;
+
+  for (const { configDir, isFlatpak } of installs) {
+    // 1) Epic Games via Heroic (Legendary)
+    const legInstalled = path.join(configDir, 'legendaryConfig', 'legendary', 'installed.json');
+    if (fs.existsSync(legInstalled)) {
+      const cacheMeta = loadHeroicStoreCacheMeta(path.join(configDir, 'store_cache', 'legendary_library.json'));
+      try {
+        const parsed = JSON.parse(fs.readFileSync(legInstalled, 'utf8')) as Record<
+          string,
+          {
+            app_name?: string;
+            title?: string;
+            install_path?: string;
+            executable?: string;
+            install_size?: number;
+            version?: string;
+            is_dlc?: boolean;
+          }
+        >;
+        for (const [key, entry] of Object.entries(parsed)) {
+          if (!entry || entry.is_dlc) continue;
+          const appName = String(entry.app_name || key || '').trim();
+          const meta = cacheMeta.get(appName);
+          const displayName = String(entry.title || meta?.title || appName).trim();
+          const installDir = String(entry.install_path || '').trim();
+          const id = `heroic:legendary:${appName}`;
+          if (!appName || !displayName || !installDir || seenIds.has(id) || !fs.existsSync(installDir)) continue;
+          seenIds.add(id);
+
+          const normKey = displayName.toLowerCase().replace(/[^a-z0-9]/g, '');
+          const known = KNOWN_EPIC_ARTWORK[normKey];
+          const rt = readHeroicGameRuntimeSummary(configDir, appName);
+          const rawExe = rt.customExe || (entry.executable ? path.join(installDir, entry.executable) : undefined);
+          const exePath = rawExe && fs.existsSync(rawExe) ? rawExe : findPrimaryExecutable(installDir);
+          const splash = findLocalSplash(installDir);
+          const rawSize = Number(entry.install_size ?? 0) || 0;
+
+          games.push({
+            id,
+            platform: 'heroic',
+            appId: appName,
+            name: displayName,
+            installDir,
+            executablePath: exePath,
+            launchUri: makeLaunchUri(isFlatpak, 'legendary', appName),
+            sizeBytes: rawSize > 0 ? rawSize : getDirectorySizeFast(installDir),
+            version: rt.runtimeTag || (typeof entry.version === 'string' ? entry.version.trim() : undefined),
+            heroUrl: known?.hero || meta?.artBackground || meta?.artCover || splash || '',
+            heroFallbackUrl: meta?.artCover || splash || '',
+            logoUrl:
+              normKey === 'fortnite' && fs.existsSync(fortniteLogo)
+                ? toMediaUrl(fortniteLogo)
+                : undefined,
+            iconUrl: meta?.artSquare || known?.icon || meta?.artCover || splash || '',
+            capsuleUrl: meta?.artCover || known?.capsule || known?.hero || splash || '',
+            storeUrl: known?.storeUrl || meta?.storeUrl || 'https://store.epicgames.com/de/',
+            communityUrl: known?.storeUrl || meta?.storeUrl || 'https://store.epicgames.com/de/',
+            hypeDeveloper: meta?.developer || 'Epic Games • Heroic',
+            hypeTagline:
+              meta?.description ||
+              `Startet über Heroic Games Launcher (Epic${rt.runtimeTag ? ` • ${rt.runtimeTag}` : ''}).`,
+            accentColor: known?.accent || '#22D3EE',
+            pinned: false,
+            pinIndex: 9999,
+          });
+        }
+      } catch {
+        // skip malformed legendary installed.json
+      }
+    }
+
+    // 2) GOG Games via Heroic (gogdl)
+    const gogInstalled = path.join(configDir, 'gog_store', 'installed.json');
+    if (fs.existsSync(gogInstalled)) {
+      const cacheMeta = loadHeroicStoreCacheMeta(path.join(configDir, 'store_cache', 'gog_library.json'));
+      try {
+        const parsed = JSON.parse(fs.readFileSync(gogInstalled, 'utf8')) as {
+          installed?: Array<{
+            appName?: string;
+            app_name?: string;
+            install_path?: string;
+            executable?: string;
+            version?: string;
+            is_dlc?: boolean;
+          }>;
+        };
+        for (const entry of Array.isArray(parsed?.installed) ? parsed.installed : []) {
+          if (!entry || entry.is_dlc) continue;
+          const appName = String(entry.appName ?? entry.app_name ?? '').trim();
+          const installDir = String(entry.install_path ?? '').trim();
+          const id = `heroic:gog:${appName}`;
+          if (!appName || !installDir || seenIds.has(id) || !fs.existsSync(installDir)) continue;
+          seenIds.add(id);
+
+          const meta = cacheMeta.get(appName);
+          const displayName = meta?.title || path.basename(installDir) || appName;
+          const rt = readHeroicGameRuntimeSummary(configDir, appName);
+          const rawExe = rt.customExe || (entry.executable ? path.join(installDir, entry.executable) : undefined);
+          const exePath = rawExe && fs.existsSync(rawExe) ? rawExe : findPrimaryExecutable(installDir);
+          const splash = findLocalSplash(installDir);
+
+          games.push({
+            id,
+            platform: 'heroic',
+            appId: appName,
+            name: displayName,
+            installDir,
+            executablePath: exePath,
+            launchUri: makeLaunchUri(isFlatpak, 'gog', appName),
+            sizeBytes: getDirectorySizeFast(installDir),
+            version: rt.runtimeTag || (typeof entry.version === 'string' ? entry.version.trim() : undefined),
+            heroUrl: meta?.artBackground || meta?.artCover || splash || '',
+            heroFallbackUrl: meta?.artCover || splash || '',
+            iconUrl: meta?.artSquare || meta?.artCover || splash || '',
+            capsuleUrl: meta?.artCover || meta?.artSquare || splash || '',
+            storeUrl: meta?.storeUrl || 'https://www.gog.com/',
+            communityUrl: meta?.storeUrl || 'https://www.gog.com/',
+            hypeDeveloper: meta?.developer || 'GOG • Heroic',
+            hypeTagline:
+              meta?.description ||
+              `Startet über Heroic Games Launcher (GOG${rt.runtimeTag ? ` • ${rt.runtimeTag}` : ''}).`,
+            accentColor: '#22D3EE',
+            pinned: false,
+            pinIndex: 9999,
+          });
+        }
+      } catch {
+        // skip malformed gog installed.json
+      }
+    }
+
+    // 3) Amazon Games via Heroic (Nile)
+    const nileInstalled = path.join(configDir, 'nile_config', 'nile', 'installed.json');
+    if (fs.existsSync(nileInstalled)) {
+      const cacheMeta = loadHeroicStoreCacheMeta(path.join(configDir, 'store_cache', 'nile_library.json'));
+      try {
+        const parsed = JSON.parse(fs.readFileSync(nileInstalled, 'utf8')) as unknown;
+        const rawEntries: Array<Record<string, unknown>> = Array.isArray(parsed)
+          ? (parsed as Array<Record<string, unknown>>)
+          : parsed && typeof parsed === 'object'
+            ? Object.entries(parsed as Record<string, Record<string, unknown>>).map(([k, v]) => ({
+                id: k,
+                ...(v ?? {}),
+              }))
+            : [];
+        for (const entry of rawEntries) {
+          const appName = String(entry.id ?? entry.app_name ?? entry.appName ?? '').trim();
+          const installDir = String(entry.path ?? entry.install_path ?? '').trim();
+          const id = `heroic:nile:${appName}`;
+          if (!appName || !installDir || seenIds.has(id) || !fs.existsSync(installDir)) continue;
+          seenIds.add(id);
+
+          const meta = cacheMeta.get(appName);
+          const displayName = meta?.title || path.basename(installDir) || appName;
+          const rt = readHeroicGameRuntimeSummary(configDir, appName);
+          const rawExe = rt.customExe;
+          const exePath = rawExe && fs.existsSync(rawExe) ? rawExe : findPrimaryExecutable(installDir);
+          const splash = findLocalSplash(installDir);
+          const rawSize = Number(entry.size ?? 0) || 0;
+
+          games.push({
+            id,
+            platform: 'heroic',
+            appId: appName,
+            name: displayName,
+            installDir,
+            executablePath: exePath,
+            launchUri: makeLaunchUri(isFlatpak, 'nile', appName),
+            sizeBytes: rawSize > 0 ? rawSize : getDirectorySizeFast(installDir),
+            version: rt.runtimeTag || (typeof entry.version === 'string' ? entry.version.trim() : undefined),
+            heroUrl: meta?.artBackground || meta?.artCover || splash || '',
+            heroFallbackUrl: meta?.artCover || splash || '',
+            iconUrl: meta?.artSquare || meta?.artCover || splash || '',
+            capsuleUrl: meta?.artCover || meta?.artSquare || splash || '',
+            storeUrl: meta?.storeUrl || 'https://gaming.amazon.com/',
+            communityUrl: meta?.storeUrl || 'https://gaming.amazon.com/',
+            hypeDeveloper: meta?.developer || 'Amazon Games • Heroic',
+            hypeTagline:
+              meta?.description ||
+              `Startet über Heroic Games Launcher (Amazon${rt.runtimeTag ? ` • ${rt.runtimeTag}` : ''}).`,
+            accentColor: '#22D3EE',
+            pinned: false,
+            pinIndex: 9999,
+          });
+        }
+      } catch {
+        // skip malformed nile installed.json
+      }
+    }
+
+    // 4) Sideloaded Games in Heroic
+    const sideloadFile = path.join(configDir, 'sideload_apps', 'library.json');
+    if (fs.existsSync(sideloadFile)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(sideloadFile, 'utf8')) as
+          | { games?: unknown[] }
+          | unknown[];
+        const list = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.games)
+            ? parsed.games
+            : [];
+        for (const item of list) {
+          if (!item || typeof item !== 'object') continue;
+          const g = item as Record<string, unknown>;
+          const appName = String(g.app_name ?? g.id ?? '').trim();
+          const title = String(g.title ?? '').trim();
+          const inst = (g.install && typeof g.install === 'object' ? g.install : {}) as Record<string, unknown>;
+          const rawExe = typeof inst.executable === 'string' ? inst.executable.trim() : '';
+          const folderName = typeof g.folder_name === 'string' ? g.folder_name.trim() : '';
+          const installDir =
+            (typeof inst.install_path === 'string' && inst.install_path.trim()) ||
+            folderName ||
+            (rawExe ? path.dirname(rawExe) : '');
+          const id = `heroic:sideload:${appName}`;
+          if (!appName || !title || seenIds.has(id)) continue;
+          if (rawExe && !fs.existsSync(rawExe) && (!installDir || !fs.existsSync(installDir))) continue;
+          seenIds.add(id);
+
+          const rt = readHeroicGameRuntimeSummary(configDir, appName);
+          const exePath =
+            (rt.customExe && fs.existsSync(rt.customExe) ? rt.customExe : undefined) ||
+            (rawExe && fs.existsSync(rawExe) ? rawExe : undefined) ||
+            (installDir ? findPrimaryExecutable(installDir) : undefined);
+          const artCover = normalizeArtworkRef(typeof g.art_cover === 'string' ? g.art_cover : undefined);
+          const artSquare = normalizeArtworkRef(typeof g.art_square === 'string' ? g.art_square : undefined);
+          const artBg = normalizeArtworkRef(typeof g.art_background === 'string' ? g.art_background : undefined);
+          const splash = installDir ? findLocalSplash(installDir) : undefined;
+
+          games.push({
+            id,
+            platform: 'heroic',
+            appId: appName,
+            name: title,
+            installDir,
+            executablePath: exePath,
+            launchUri: makeLaunchUri(isFlatpak, 'sideloaded', appName),
+            sizeBytes: installDir ? getDirectorySizeFast(installDir) : 0,
+            version: rt.runtimeTag || 'Heroic Sideload',
+            heroUrl: artBg || artCover || splash || '',
+            heroFallbackUrl: artCover || splash || '',
+            iconUrl: artSquare || artCover || splash || '',
+            capsuleUrl: artCover || artSquare || splash || '',
+            hypeDeveloper: 'Heroic Sideload',
+            hypeTagline: `Startet über Heroic Games Launcher (Wine/Proton${rt.runtimeTag ? ` • ${rt.runtimeTag}` : ''}).`,
+            accentColor: '#22D3EE',
+            pinned: false,
+            pinIndex: 9999,
+          });
+        }
+      } catch {
+        // skip malformed sideload library.json
+      }
+    }
+  }
+
+  return games;
+}
+
+interface LutrisDbRow {
+  id: number;
+  name: string;
+  slug: string;
+  runner?: string | null;
+  directory?: string | null;
+  configpath?: string | null;
+  playtime?: number | string | null;
+  lastplayed?: number | string | null;
+  installed?: number | null;
+  hidden?: number | null;
+  service?: string | null;
+  service_id?: string | null;
+}
+
+function getLutrisInstallations(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): Array<{ dataDir: string; configDir: string; cacheDir: string; isFlatpak: boolean }> {
+  if (platform !== 'linux') return [];
+  const xdgData = env.XDG_DATA_HOME || path.join(homeDir, '.local', 'share');
+  const xdgConfig = env.XDG_CONFIG_HOME || path.join(homeDir, '.config');
+  const xdgCache = env.XDG_CACHE_HOME || path.join(homeDir, '.cache');
+  const candidates = [
+    {
+      dataDir: path.join(xdgData, 'lutris'),
+      configDir: path.join(xdgConfig, 'lutris'),
+      cacheDir: path.join(xdgCache, 'lutris'),
+      isFlatpak: false,
+    },
+    {
+      dataDir: path.join(homeDir, '.var', 'app', 'net.lutris.Lutris', 'data', 'lutris'),
+      configDir: path.join(homeDir, '.var', 'app', 'net.lutris.Lutris', 'config', 'lutris'),
+      cacheDir: path.join(homeDir, '.var', 'app', 'net.lutris.Lutris', 'cache', 'lutris'),
+      isFlatpak: true,
+    },
+  ];
+  return candidates.filter(
+    (c) => fs.existsSync(path.join(c.dataDir, 'pga.db')) || fs.existsSync(path.join(c.configDir, 'games'))
+  );
+}
+
+export function detectLutrisPath(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): string | null {
+  return getLutrisInstallations(platform, env, homeDir)[0]?.dataDir ?? null;
+}
+
+function readLutrisSqliteRows(dbPath: string): LutrisDbRow[] {
+  if (!fs.existsSync(dbPath)) return [];
+
+  // 1) Try built-in node:sqlite (Node 22.5+ / Electron 35+, zero subprocesses!)
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const nodeSqlite = require('node:sqlite') as {
+      DatabaseSync: new (p: string, opts?: { readOnly?: boolean }) => {
+        prepare: (sql: string) => { all: () => Record<string, unknown>[] };
+        close: () => void;
+      };
+    };
+    const db = new nodeSqlite.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const cols = new Set(
+        db
+          .prepare('PRAGMA table_info(games)')
+          .all()
+          .map((c) => String(c.name ?? ''))
+      );
+      if (!cols.has('id') || !cols.has('name')) return [];
+      const wanted = [
+        'id',
+        'name',
+        'slug',
+        'runner',
+        'directory',
+        'configpath',
+        'playtime',
+        'lastplayed',
+        'installed',
+        'hidden',
+        'service',
+        'service_id',
+      ].filter((c) => cols.has(c));
+      const where = cols.has('installed') ? 'WHERE installed = 1' : '';
+      return db.prepare(`SELECT ${wanted.join(', ')} FROM games ${where}`).all() as unknown as LutrisDbRow[];
+    } finally {
+      db.close();
+    }
+  } catch {
+    // fall through to python3 / sqlite3 CLI
+  }
+
+  // 2) Fallback: Python 3 stdlib sqlite3 (always installed alongside Lutris on Arch Linux)
+  try {
+    const pyScript = [
+      'import json, sqlite3, sys, urllib.parse',
+      'uri = "file:" + urllib.parse.quote(sys.argv[1]) + "?mode=ro"',
+      'con = sqlite3.connect(uri, uri=True, timeout=2.0)',
+      'con.row_factory = sqlite3.Row',
+      'cols = {r[1] for r in con.execute("PRAGMA table_info(games)")}',
+      'wanted = [c for c in ["id","name","slug","runner","directory","configpath","playtime","lastplayed","installed","hidden","service","service_id"] if c in cols]',
+      'where = "WHERE installed = 1" if "installed" in cols else ""',
+      'rows = [dict(r) for r in con.execute(f"SELECT {\',\'.join(wanted)} FROM games {where}")] if "id" in cols and "name" in cols else []',
+      'print(json.dumps(rows))',
+    ].join('\n');
+    const out = execFileSync('python3', ['-c', pyScript, dbPath], {
+      encoding: 'utf8',
+      timeout: 3500,
+      maxBuffer: 4 * 1024 * 1024,
+    }).trim();
+    if (out) {
+      const parsed = JSON.parse(out);
+      if (Array.isArray(parsed)) return parsed as LutrisDbRow[];
+    }
+  } catch {
+    // fall through to sqlite3 CLI
+  }
+
+  // 3) Fallback: sqlite3 CLI
+  try {
+    const out = execFileSync(
+      'sqlite3',
+      ['-readonly', '-json', dbPath, 'SELECT id, name, slug, runner, directory, configpath, playtime, lastplayed, installed FROM games WHERE installed = 1;'],
+      { encoding: 'utf8', timeout: 3000, maxBuffer: 4 * 1024 * 1024 }
+    ).trim();
+    if (out) {
+      const parsed = JSON.parse(out);
+      if (Array.isArray(parsed)) return parsed as LutrisDbRow[];
+    }
+  } catch {
+    // ignore
+  }
+
+  return [];
+}
+
+function parseLutrisGameYaml(ymlPath: string): {
+  exe?: string;
+  workingDir?: string;
+  prefix?: string;
+  runnerVersion?: string;
+  eacEnabled: boolean;
+  battlEyeEnabled: boolean;
+} {
+  if (!fs.existsSync(ymlPath)) return { eacEnabled: false, battlEyeEnabled: false };
+  try {
+    const raw = fs.readFileSync(ymlPath, 'utf8');
+    const pickValue = (key: string): string | undefined => {
+      const m = raw.match(new RegExp(`^[ \\t]+${key}:[ \\t]*(.+)$`, 'm'));
+      if (!m?.[1]) return undefined;
+      return m[1].trim().replace(/^['"]|['"]$/g, '');
+    };
+    const exe = pickValue('exe');
+    const workingDir = pickValue('working_dir');
+    const prefix = pickValue('prefix');
+    const runnerVersion = pickValue('version');
+    const eacEnabled = /^[ \t]+eac:[ \t]*(true|yes|1)\b/im.test(raw);
+    const battlEyeEnabled = /^[ \t]+battleye:[ \t]*(true|yes|1)\b/im.test(raw);
+    return { exe, workingDir, prefix, runnerVersion, eacEnabled, battlEyeEnabled };
+  } catch {
+    return { eacEnabled: false, battlEyeEnabled: false };
+  }
+}
+
+function findLutrisLocalArtwork(
+  slug: string,
+  dataDir: string,
+  cacheDir: string,
+  homeDir: string
+): { cover?: string; banner?: string; icon?: string } {
+  if (!slug) return {};
+  const exts = ['.jpg', '.png', '.webp', '.jpeg'];
+  const findFirst = (dirs: string[], names: string[]): string | undefined => {
+    for (const d of dirs) {
+      for (const n of names) {
+        for (const ext of exts) {
+          const full = path.join(d, `${n}${ext}`);
+          if (fs.existsSync(full)) return toMediaUrl(full);
+        }
+      }
+    }
+    return undefined;
+  };
+
+  const cover = findFirst(
+    [path.join(dataDir, 'coverart'), path.join(cacheDir, 'coverart'), path.join(dataDir, 'covers')],
+    [slug]
+  );
+  const banner = findFirst(
+    [path.join(dataDir, 'banners'), path.join(cacheDir, 'banners')],
+    [slug]
+  );
+  const icon = findFirst(
+    [
+      path.join(homeDir, '.local', 'share', 'icons', 'hicolor', '128x128', 'apps'),
+      path.join(dataDir, 'icons'),
+    ],
+    [`lutris_${slug}`, slug]
+  );
+
+  return { cover, banner, icon };
+}
+
+export function scanLutrisGames(
+  installedSteamIds: Set<string> = new Set(),
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  homeDir: string = os.homedir()
+): GameEntry[] {
+  const installs = getLutrisInstallations(platform, env, homeDir);
+  if (installs.length === 0) return [];
+
+  const games: GameEntry[] = [];
+  const seenIds = new Set<string>();
+
+  for (const { dataDir, configDir, cacheDir, isFlatpak } of installs) {
+    const dbPath = path.join(dataDir, 'pga.db');
+    const rows = readLutrisSqliteRows(dbPath);
+    for (const row of rows) {
+      if (!row || !row.id || !row.name) continue;
+      if (row.hidden === 1) continue;
+      if (row.installed !== undefined && row.installed !== null && Number(row.installed) !== 1) continue;
+
+      // Avoid duplicating Steam games already detected directly via Steam scanner
+      if (
+        (row.runner === 'steam' || row.service === 'steam') &&
+        row.service_id &&
+        installedSteamIds.has(String(row.service_id))
+      ) {
+        continue;
+      }
+
+      const id = `lutris:${isFlatpak ? 'fp:' : ''}${row.id}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const ymlPath = row.configpath
+        ? path.join(configDir, 'games', `${row.configpath}.yml`)
+        : '';
+      const yml = ymlPath ? parseLutrisGameYaml(ymlPath) : { eacEnabled: false, battlEyeEnabled: false };
+
+      const rawDir = String(row.directory ?? '').trim();
+      const exeCandidate = yml.exe
+        ? path.isAbsolute(yml.exe)
+          ? yml.exe
+          : rawDir
+            ? path.join(rawDir, yml.exe)
+            : yml.exe
+        : undefined;
+      const installDir =
+        (rawDir && fs.existsSync(rawDir) ? rawDir : '') ||
+        (yml.workingDir && fs.existsSync(yml.workingDir) ? yml.workingDir : '') ||
+        (exeCandidate && fs.existsSync(exeCandidate) ? path.dirname(exeCandidate) : '') ||
+        rawDir;
+      const exePath =
+        (exeCandidate && fs.existsSync(exeCandidate) ? exeCandidate : undefined) ||
+        (installDir ? findPrimaryExecutable(installDir) : undefined);
+
+      const art = findLutrisLocalArtwork(String(row.slug || ''), dataDir, cacheDir, homeDir);
+      const splash = installDir ? findLocalSplash(installDir) : undefined;
+
+      const playtimeHours = Number(row.playtime ?? 0);
+      const playtimeMinutes = Number.isFinite(playtimeHours) && playtimeHours > 0 ? Math.round(playtimeHours * 60) : 0;
+      const lastPlayedNum = Number(row.lastplayed ?? 0);
+      const lastPlayed = Number.isFinite(lastPlayedNum) && lastPlayedNum > 0 ? Math.floor(lastPlayedNum) : undefined;
+
+      const runtimeParts: string[] = [];
+      if (row.runner) runtimeParts.push(String(row.runner));
+      if (yml.runnerVersion) runtimeParts.push(yml.runnerVersion);
+      if (yml.eacEnabled) runtimeParts.push('EAC Runtime');
+      if (yml.battlEyeEnabled) runtimeParts.push('BattlEye Runtime');
+      const runtimeStr = runtimeParts.join(' • ');
+
+      games.push({
+        id,
+        platform: 'lutris',
+        appId: String(row.id),
+        name: String(row.name).trim(),
+        installDir,
+        executablePath: exePath,
+        launchUri: isFlatpak ? `lutris-flatpak:rungameid/${row.id}` : `lutris:rungameid/${row.id}`,
+        sizeBytes: installDir ? getDirectorySizeFast(installDir) : 0,
+        playtimeMinutes,
+        lastPlayed,
+        version: runtimeStr || undefined,
+        heroUrl: art.banner || art.cover || splash || '',
+        heroFallbackUrl: art.cover || splash || '',
+        iconUrl: art.icon || art.cover || art.banner || splash || '',
+        capsuleUrl: art.cover || art.banner || splash || '',
+        headerUrl: art.banner || art.cover || splash || '',
+        storeUrl: row.slug ? `https://lutris.net/games/${encodeURIComponent(row.slug)}/` : 'https://lutris.net/',
+        communityUrl: row.slug ? `https://lutris.net/games/${encodeURIComponent(row.slug)}/` : 'https://lutris.net/',
+        hypeDeveloper: `Lutris${row.runner ? ` • ${row.runner}` : ''}`,
+        hypeTagline: `Startet über Lutris (${runtimeStr || 'Linux / Wine / Proton'}) inkl. konfigurierter Prefix- & Anti-Cheat-Runtimes.`,
+        accentColor: '#F59E0B',
+        pinned: false,
+        pinIndex: 9999,
+      });
+    }
+  }
+
+  return games;
+}
+
 export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
-  const [steamGames, epicGames, externalGames] = await Promise.all([
+  const [steamGames, epicGames, heroicGames, externalGames] = await Promise.all([
     Promise.resolve(scanSteamGames(store.settings)),
     scanEpicGames(store.settings),
+    Promise.resolve(scanHeroicGames()),
     scanExternalLaunchers(),
   ]);
+
+  const installedSteamIds = new Set(steamGames.map((g) => g.appId).filter(Boolean) as string[]);
+  const lutrisGames = scanLutrisGames(installedSteamIds);
 
   const customGames: GameEntry[] = await Promise.all(
     store.customGames.map(async (cg) => {
@@ -944,9 +2017,15 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
     (eg) => !customNames.has(eg.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
   );
 
-  const installedSteamIds = new Set(steamGames.map((g) => g.appId).filter(Boolean));
+  const heroicNormNames = new Set(
+    heroicGames.map((g) => g.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  );
+  const uniqueEpicGames = epicGames.filter(
+    (eg) => !heroicNormNames.has(eg.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  );
+
   const installedNames = new Set(
-    [...steamGames, ...epicGames, ...uniqueExternalGames, ...customGames].map((g) =>
+    [...steamGames, ...uniqueEpicGames, ...heroicGames, ...lutrisGames, ...uniqueExternalGames, ...customGames].map((g) =>
       g.name.toLowerCase().replace(/[^a-z0-9]/g, '')
     )
   );
@@ -956,7 +2035,7 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
   const anantaLogo = resolveAssetFile('ananta-logo.svg');
 
   const hypeGames: GameEntry[] = HYPE_GAMES_CATALOG.filter((hg) => {
-    // If already installed via Steam, Epic, external launcher, or custom game, don't duplicate as hype!
+    // If already installed via Steam, Epic, Heroic, Lutris, external launcher, or custom game, don't duplicate as hype!
     if (hg.appId && installedSteamIds.has(hg.appId)) return false;
     const norm = hg.name.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (installedNames.has(norm)) return false;
@@ -977,19 +2056,24 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
     pinIndex: 1000 + i,
   }));
 
-  const installedAll = [...steamGames, ...epicGames, ...uniqueExternalGames, ...customGames].map(
-    (g) => ({
-      ...g,
-      isInstalled: true,
-    })
-  );
+  const installedAll = [
+    ...steamGames,
+    ...uniqueEpicGames,
+    ...heroicGames,
+    ...lutrisGames,
+    ...uniqueExternalGames,
+    ...customGames,
+  ].map((g) => ({
+    ...g,
+    isInstalled: true,
+  }));
 
   const playtimeStats = store.playtimeStats ?? {};
 
   const all = [...installedAll, ...hypeGames].map((game) => {
     const tracked = playtimeStats[game.id];
     const mergedPlaytime =
-      game.platform === 'steam'
+      game.platform === 'steam' || game.platform === 'lutris'
         ? Math.max(game.playtimeMinutes ?? 0, tracked?.trackedMinutes ?? 0)
         : (game.playtimeMinutes ?? 0) + (tracked?.trackedMinutes ?? 0);
     const mergedLastPlayed = Math.max(game.lastPlayed ?? 0, tracked?.lastPlayed ?? 0);

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -74,6 +75,48 @@ const IGNORED_WATCHER_EXES = new Set([
   'beservice.exe',
   'vgc.exe',
   'vgtray.exe',
+  'robloxplayerlauncher.exe',
+  'robloxplayerinstaller.exe',
+  'bloxstrap.exe',
+  'fishstrap.exe',
+  // Linux system, shell, Wine/Proton & Flatpak wrapper processes
+  'steam',
+  'steamwebhelper',
+  'auroraplay',
+  'electron',
+  'bash',
+  'sh',
+  'zsh',
+  'fish',
+  'dash',
+  'python',
+  'python3',
+  'node',
+  'java',
+  'wine',
+  'wine64',
+  'wineserver',
+  'wine-preloader',
+  'wine64-preloader',
+  'proton',
+  'pressure-vessel',
+  'reaper',
+  'srt-bwrap',
+  'bwrap',
+  'flatpak',
+  'xdg-open',
+  'gamemoderun',
+  'mangohud',
+  'heroic',
+  'legendary',
+  'gogdl',
+  'nile',
+  'umu-run',
+  'umu-launcher',
+  'lutris',
+  'lutris-wrapper',
+  'gamescope',
+  'sober_services',
 ]);
 
 const IGNORED_WATCHER_PATTERNS = /(crash|unins|redist|dxsetup|prereq|vcredist|cefsubprocess|updater|bootstrapper|helper|monitor|report|overlay|anticheat)/i;
@@ -123,14 +166,15 @@ export function getRunningGameIds(): string[] {
 }
 
 function isFilteredWatcherExe(base: string, includeStubLaunchers: boolean): boolean {
-  if (!base.endsWith('.exe')) return true;
+  if (process.platform === 'win32' && !base.endsWith('.exe')) return true;
+  if (process.platform !== 'win32' && base.endsWith('.sh')) return true;
   if (IGNORED_WATCHER_EXES.has(base)) return true;
   if (!includeStubLaunchers && IGNORED_WATCHER_PATTERNS.test(base)) return true;
   if (!includeStubLaunchers && /launcher/i.test(base) && !/silverpalace/i.test(base)) return true;
   return false;
 }
 
-function buildGameExeSignature(game: GameEntry, includeStubLaunchers: boolean): {
+export function buildGameExeSignature(game: GameEntry, includeStubLaunchers: boolean): {
   exeNames: Set<string>;
   stubExeNames: Set<string>;
   processMatchers: RegExp[];
@@ -141,7 +185,8 @@ function buildGameExeSignature(game: GameEntry, includeStubLaunchers: boolean): 
 
   const maybeAddExe = (exePath: string) => {
     const base = path.basename(exePath).toLowerCase();
-    if (!base.endsWith('.exe')) return;
+    if (process.platform === 'win32' && !base.endsWith('.exe')) return;
+    if (process.platform !== 'win32' && base.endsWith('.sh')) return;
     if (IGNORED_WATCHER_EXES.has(base)) return;
     const isStub =
       /(launcher|updater|bootstrapper)/i.test(base) || IGNORED_WATCHER_PATTERNS.test(base);
@@ -174,11 +219,81 @@ function buildGameExeSignature(game: GameEntry, includeStubLaunchers: boolean): 
     exeNames.add('silverpalaceclient-win64-shipping.exe');
     processMatchers.push(/^(?!.*(monitor|update|unins|crash|launcher)).*silverpalace/i);
   }
+  if (game.platform === 'roblox' || /^roblox$/i.test(game.name)) {
+    exeNames.add('robloxplayerbeta.exe');
+    if (includeStubLaunchers) {
+      stubExeNames.add('robloxplayerlauncher.exe');
+      stubExeNames.add('bloxstrap.exe');
+      stubExeNames.add('fishstrap.exe');
+    }
+    if (game.launchUri === 'roblox:') {
+      exeNames.add('windows10universal.exe');
+    }
+    if (process.platform === 'linux' || /sober/i.test(game.launchUri)) {
+      exeNames.add('sober');
+      processMatchers.push(/^sober$/i);
+    }
+  }
 
   return { exeNames, stubExeNames, processMatchers };
 }
 
-function getRunningProcessNames(): Promise<Set<string>> {
+export function extractProcessNamesFromLinuxProc(comm: string, cmdline: string): string[] {
+  const found: string[] = [];
+  const cleanComm = comm.trim().toLowerCase();
+  if (cleanComm) found.push(cleanComm);
+
+  if (cmdline) {
+    const args = cmdline.split('\0').filter(Boolean);
+    if (args[0]) {
+      const base0 = path.posix.basename(args[0].replace(/\\/g, '/')).toLowerCase();
+      if (base0) found.push(base0);
+    }
+    // Capture Wine/Proton Windows executables in argv (e.g. Z:\...\Game.exe)
+    for (const arg of args.slice(1)) {
+      if (arg.toLowerCase().endsWith('.exe')) {
+        const exeBase = path.posix.basename(arg.replace(/\\/g, '/')).toLowerCase();
+        if (exeBase) found.push(exeBase);
+      }
+    }
+  }
+
+  return found;
+}
+
+async function getLinuxRunningProcessNames(): Promise<Set<string>> {
+  const names = new Set<string>();
+  let entries: string[];
+  try {
+    entries = await fs.promises.readdir('/proc');
+  } catch {
+    return names;
+  }
+
+  const pids = entries.filter((e) => /^\d+$/.test(e));
+  await Promise.all(
+    pids.map(async (pid) => {
+      try {
+        const [comm, cmdline] = await Promise.all([
+          fs.promises.readFile(`/proc/${pid}/comm`, 'utf8').catch(() => ''),
+          fs.promises.readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => ''),
+        ]);
+        for (const n of extractProcessNamesFromLinuxProc(comm, cmdline)) {
+          names.add(n);
+        }
+      } catch {
+        // process may have exited mid-scan
+      }
+    })
+  );
+
+  return names;
+}
+
+export function getRunningProcessNames(): Promise<Set<string>> {
+  if (process.platform === 'linux') {
+    return getLinuxRunningProcessNames();
+  }
   return new Promise((resolve) => {
     if (process.platform !== 'win32') {
       resolve(new Set());

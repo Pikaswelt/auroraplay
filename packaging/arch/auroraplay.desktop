@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=AuroraPlay
+GenericName=Game Launcher
+Comment=Unified Desktop Game Launcher for Steam, Epic Games, Roblox & Custom Games
+Exec=/usr/bin/auroraplay %U
+Icon=auroraplay
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=auroraplay

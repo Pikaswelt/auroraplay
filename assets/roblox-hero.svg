@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" fill="none">
+  <defs>
+    <radialGradient id="g1" cx="74%" cy="32%" r="58%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#1d4ed8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="22%" cy="78%" r="52%">
+      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#090d16" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1920" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0a0e18"/>
+      <stop offset="50%" stop-color="#10182a"/>
+      <stop offset="100%" stop-color="#070a12"/>
+    </linearGradient>
+    <linearGradient id="emblem" x1="0" y1="0" x2="540" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#93c5fd" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <rect width="1920" height="1080" fill="url(#g1)"/>
+  <rect width="1920" height="1080" fill="url(#g2)"/>
+  <g opacity="0.1" stroke="#94a3b8" stroke-width="1">
+    <path d="M0 180H1920M0 360H1920M0 540H1920M0 720H1920M0 900H1920"/>
+    <path d="M240 0V1080M480 0V1080M720 0V1080M960 0V1080M1200 0V1080M1440 0V1080M1680 0V1080"/>
+  </g>
+  <g transform="translate(1080, 175) scale(2.4)">
+    <path
+      d="M78.5 37L218.5 74.5L181 214.5L41 177L78.5 37ZM112.5 102.5L101 145.5L144 157L155.5 114L112.5 102.5Z"
+      fill="url(#emblem)"
+      stroke="#ffffff"
+      stroke-opacity="0.25"
+      stroke-width="2"
+    />
+  </g>
+  <g transform="translate(1520, 620) scale(0.95) rotate(12)" opacity="0.28">
+    <path
+      d="M78.5 37L218.5 74.5L181 214.5L41 177L78.5 37ZM112.5 102.5L101 145.5L144 157L155.5 114L112.5 102.5Z"
+      fill="#38bdf8"
+    />
+  </g>
+</svg>
