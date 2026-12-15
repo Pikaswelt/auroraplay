@@ -1,3 +1,4 @@
+import type { ColorStatus } from './colorProfiles';
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ActiveOptimizationSessionInfo,
@@ -50,6 +51,8 @@ export interface AuroraApi {
   removeCustomGame: (gameId: string) => Promise<void>;
   pickFile: (kind: 'exe' | 'image' | 'video' | 'media') => Promise<PickFileResult | null>;
   pickFolder: () => Promise<string | null>;
+  getColorStatus: () => Promise<ColorStatus>;
+  onColorStatus: (cb: (status: ColorStatus) => void) => () => void;
   getSettings: () => Promise<LauncherSettings>;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherSettings>;
   openExternal: (url: string) => Promise<void>;
@@ -97,6 +100,12 @@ const api: AuroraApi = {
   removeCustomGame: (gameId) => ipcRenderer.invoke('games:removeCustom', gameId),
   pickFile: (kind) => ipcRenderer.invoke('dialog:pickFile', kind),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  getColorStatus: () => ipcRenderer.invoke('colors:status'),
+  onColorStatus: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: ColorStatus) => cb(status);
+    ipcRenderer.on('colors:changed', listener);
+    return () => ipcRenderer.removeListener('colors:changed', listener);
+  },
   getSettings: () => ipcRenderer.invoke('settings:get'),
   updateSettings: (partial) => ipcRenderer.invoke('settings:update', partial),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),

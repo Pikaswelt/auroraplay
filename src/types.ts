@@ -1,3 +1,4 @@
+import type { ColorStatus } from '../electron/colorProfiles';
 export type GamePlatform = 'steam' | 'epic' | 'heroic' | 'lutris' | 'roblox' | 'custom' | 'hype';
 
 export interface GameEntry {
@@ -230,6 +231,7 @@ export interface StorageOverview {
 }
 
 export interface LauncherSettings {
+  colors: import('../electron/colorProfiles').ColorSettings;
   closeToTray: boolean;
   autoStart: boolean;
   hideSteamTools: boolean;
@@ -285,6 +287,8 @@ export interface AuroraApi {
   removeCustomGame: (gameId: string) => Promise<void>;
   pickFile: (kind: 'exe' | 'image' | 'video' | 'media') => Promise<PickFileResult | null>;
   pickFolder: () => Promise<string | null>;
+  getColorStatus: () => Promise<ColorStatus>;
+  onColorStatus: (cb: (status: ColorStatus) => void) => () => void;
   getSettings: () => Promise<LauncherSettings>;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherSettings>;
   openExternal: (url: string) => Promise<void>;

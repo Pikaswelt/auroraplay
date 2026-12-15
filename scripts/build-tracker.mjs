@@ -10,4 +10,9 @@ if (process.platform === 'win32') {
     '/reference:System.Web.Extensions.dll', '/win32icon:assets\\auroraplay-icon.ico',
     '/out:dist-electron\\AuroraPlayTracker.exe', 'native\\Tracker.cs',
   ], { stdio: 'inherit' });
+  execFileSync(csc, [
+    '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
+    '/win32icon:assets\\auroraplay-icon.ico',
+    '/out:dist-electron\\AuroraPlayColors.exe', 'native\\ScreenColors.cs',
+  ], { stdio: 'inherit' });
 }

@@ -1,3 +1,4 @@
+import { normalizeColors } from './colorProfiles';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
@@ -10,6 +11,7 @@ import type {
 } from './types';
 
 const DEFAULT_SETTINGS: LauncherSettings = {
+  colors: normalizeColors(),
   closeToTray: true,
   autoStart: false,
   hideSteamTools: true,
@@ -53,7 +55,11 @@ export function loadStore(): StoreSchema {
     const raw = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
     const parsed = JSON.parse(raw) as Partial<StoreSchema>;
     storeCache = {
-      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...parsed.settings,
+        colors: normalizeColors(parsed.settings?.colors),
+      },
       pinnedIds: Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : null,
       overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {},
       customGames: Array.isArray(parsed.customGames) ? parsed.customGames : [],
@@ -109,6 +115,7 @@ export function flushStoreSync(): void {
 export function updateSettings(partial: Partial<LauncherSettings>): LauncherSettings {
   const store = loadStore();
   store.settings = { ...store.settings, ...partial };
+  if ('colors' in partial) store.settings.colors = normalizeColors(partial.colors);
   saveStore(store);
   return store.settings;
 }
@@ -154,6 +161,7 @@ export function removeCustomGame(gameId: string): void {
     store.pinnedIds = store.pinnedIds.filter((id) => id !== gameId);
   }
   delete store.overrides[gameId];
+  delete store.settings.colors.games[gameId];
   if (store.gameOptimizations) {
     delete store.gameOptimizations[gameId];
   }

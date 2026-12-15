@@ -1,3 +1,4 @@
+import { normalizeColors } from '../electron/colorProfiles';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type HlsType from 'hls.js';
 import {
@@ -143,6 +144,7 @@ const HypeCountdownCard: React.FC<{
 });
 
 const DEFAULT_SETTINGS: LauncherSettings = {
+  colors: normalizeColors(),
   closeToTray: true,
   autoStart: false,
   hideSteamTools: true,
@@ -1370,6 +1372,8 @@ export const App: React.FC = () => {
 
         {settingsOpen && (
           <SettingsModal
+            games={games}
+            selectedGameId={selectedGameId}
             settings={settings}
             scanMeta={scanMeta}
             onClose={() => setSettingsOpen(false)}

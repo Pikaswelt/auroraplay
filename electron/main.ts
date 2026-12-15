@@ -1,3 +1,5 @@
+import { gameColor, resolveColor } from './colorProfiles';
+import { ScreenColors } from './screenColors';
 import { handOffTracker, reclaimTracker, quickGames } from './tracker';
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
@@ -98,6 +100,20 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let latestGamesCache: GameEntry[] = [];
 const runningGameIdsSet = new Set<string>();
+
+const screenColors = new ScreenColors(
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'app.asar.unpacked', 'dist-electron', 'AuroraPlayColors.exe')
+    : path.join(__dirname, 'AuroraPlayColors.exe'),
+  status => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('colors:changed', status);
+  }
+);
+
+function syncColors() {
+  if (process.platform !== 'win32' || isQuitting) return;
+  screenColors.apply(resolveColor(loadStore().settings.colors, runningGameIdsSet));
+}
 
 function updateTrayTooltip() {
   if (!tray) return;
@@ -538,10 +554,15 @@ let idleTimer: NodeJS.Timeout | undefined;
 
 function scheduleTracker() {
   if (process.platform !== 'win32' || !app.isPackaged || mainWindow || isQuitting || idleTimer || transferring) return;
+  // The lightweight tracker can wake Electron for a game-specific profile.
+  // A continuous desktop effect needs its owner even with the window closed.
+  if (loadStore().settings.colors.standard !== 'original') return;
   idleTimer = setTimeout(async () => {
     idleTimer = undefined;
     if (mainWindow || isQuitting) return;
-    const optimized = (id: string) => hasActiveOptimizations(normalizeOptimizationProfile(getGameOptimization(id)));
+    const optimized = (id: string) =>
+      Boolean(gameColor(loadStore().settings.colors, id)) ||
+      hasActiveOptimizations(normalizeOptimizationProfile(getGameOptimization(id)));
     const idle = () => !mainWindow && !isQuitting && !scanning && canTransferSessions() &&
       !getActiveOptimizationSessions().length && !getRunningGameIds().some(optimized);
     if (!idle()) { scheduleTracker(); return; }
@@ -779,6 +800,7 @@ async function uninstallGameDirectly(game: GameEntry): Promise<{ ok: boolean; er
     if (game.platform === 'custom') {
       if (game.isCustom) {
         removeCustomGame(game.id);
+        syncColors();
         return { ok: true };
       }
       if (game.installDir) {
@@ -1211,6 +1233,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle('games:removeCustom', async (_event, gameId: string) => {
     removeCustomGame(gameId);
+    syncColors();
     const games = await scanAllGames(loadStore());
     latestGamesCache = games;
     updateWatchedGames(games);
@@ -1256,12 +1279,15 @@ function registerIpcHandlers() {
     return res.filePaths[0];
   });
 
+  ipcMain.handle('colors:status', () => screenColors.status);
+
   ipcMain.handle('settings:get', async () => {
     return loadStore().settings;
   });
 
   ipcMain.handle('settings:update', async (_event, partial: Partial<LauncherSettings>) => {
     const updated = updateSettings(partial);
+    if (partial.colors) syncColors();
     if (typeof partial.autoStart === 'boolean' || typeof partial.closeToTray === 'boolean') {
       syncAutoStartSetting(updated.autoStart);
     }
@@ -1372,6 +1398,7 @@ if (!gotLock) {
     registerMediaProtocol();
     registerIpcHandlers();
     syncAutoStartSetting(loadStore().settings.autoStart);
+    syncColors();
     setPlaytimeUpdateListener((payload) => {
       const wasRunning = runningGameIdsSet.has(payload.gameId);
       if (payload.running) {
@@ -1379,6 +1406,7 @@ if (!gotLock) {
       } else {
         runningGameIdsSet.delete(payload.gameId);
       }
+      if (payload.running !== wasRunning) syncColors();
       updateTrayTooltip();
 
       latestGamesCache = latestGamesCache.map((g) =>
@@ -1427,6 +1455,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     isQuitting = true;
+    screenColors.close();
     deactivateAllOptimizationsSync();
     flushAllActiveSessionsSync(handedOff);
     flushStoreSync();

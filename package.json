@@ -40,7 +40,8 @@
     ],
     "asarUnpack": [
       "assets/**",
-      "dist-electron/AuroraPlayTracker.exe"
+      "dist-electron/AuroraPlayTracker.exe",
+      "dist-electron/AuroraPlayColors.exe"
     ],
     "win": {
       "icon": "assets/auroraplay-icon.ico",

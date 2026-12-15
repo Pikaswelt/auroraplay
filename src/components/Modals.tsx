@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Info,
   Monitor,
+  Palette,
   PieChart,
   Plus,
   RefreshCw,
@@ -29,12 +30,15 @@ import type {
   StorageOverview,
 } from '../types';
 import { formatBytes, formatLastPlayed, formatPlaytime, platformLabel } from '../utils';
+import { ColorSettingsPanel } from './ColorSettingsPanel';
 import { HoYoStarLogo } from './PlatformIcons';
 
 /* ============================================================
    1. AuroraPlay Two-Column Settings Modal (inkl. PC-Speicher)
    ============================================================ */
 interface SettingsModalProps {
+  games: GameEntry[];
+  selectedGameId: string | null;
   settings: LauncherSettings;
   scanMeta: Pick<
     ScanResult,
@@ -57,13 +61,15 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
+  games,
+  selectedGameId,
   scanMeta,
   onClose,
   onUpdateSettings,
   onRescan,
   onQuitApp,
 }) => {
-  const [tab, setTab] = useState<'general' | 'storage' | 'libraries' | 'appearance' | 'about'>(
+  const [tab, setTab] = useState<'general' | 'storage' | 'libraries' | 'appearance' | 'colors' | 'about'>(
     'general'
   );
   const [rescanning, setRescanning] = useState(false);
@@ -138,6 +144,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Monitor size={16} />
               <span>Darstellung</span>
             </button>
+            {window.auroraApi.platform === 'win32' && (
+              <button
+                className={`settings-nav-btn ${tab === 'colors' ? 'active' : ''}`}
+                onClick={() => setTab('colors')}
+              >
+                <Palette size={16} />
+                <span>Farbprofile</span>
+              </button>
+            )}
             <button
               className={`settings-nav-btn ${tab === 'about' ? 'active' : ''}`}
               onClick={() => setTab('about')}
@@ -464,6 +479,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
               </>
+            )}
+
+            {tab === 'colors' && (
+              <ColorSettingsPanel
+                colors={settings.colors}
+                games={games}
+                selectedGameId={selectedGameId}
+                save={colors => onUpdateSettings({ colors })}
+              />
             )}
 
             {tab === 'appearance' && (

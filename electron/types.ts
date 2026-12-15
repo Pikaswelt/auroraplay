@@ -234,6 +234,7 @@ export interface StorageOverview {
 }
 
 export interface LauncherSettings {
+  colors: import('./colorProfiles').ColorSettings;
   closeToTray: boolean;
   autoStart: boolean;
   hideSteamTools: boolean;
