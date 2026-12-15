@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import type { CustomGameRecord, GameOverride, LauncherSettings, StoreSchema } from './types';
+import type {
+  CustomGameRecord,
+  GameOptimizationProfile,
+  GameOverride,
+  LauncherSettings,
+  StoreSchema,
+} from './types';
 
 const DEFAULT_SETTINGS: LauncherSettings = {
   closeToTray: true,
@@ -24,6 +30,7 @@ const DEFAULT_STORE: StoreSchema = {
   overrides: {},
   customGames: [],
   playtimeStats: {},
+  gameOptimizations: {},
 };
 
 let storeCache: StoreSchema | null = null;
@@ -43,7 +50,7 @@ export function loadStore(): StoreSchema {
       storeCache = structuredClone(DEFAULT_STORE);
       return storeCache;
     }
-    const raw = fs.readFileSync(filePath, 'utf8');
+    const raw = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
     const parsed = JSON.parse(raw) as Partial<StoreSchema>;
     storeCache = {
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
@@ -52,6 +59,10 @@ export function loadStore(): StoreSchema {
       customGames: Array.isArray(parsed.customGames) ? parsed.customGames : [],
       playtimeStats:
         parsed.playtimeStats && typeof parsed.playtimeStats === 'object' ? parsed.playtimeStats : {},
+      gameOptimizations:
+        parsed.gameOptimizations && typeof parsed.gameOptimizations === 'object'
+          ? parsed.gameOptimizations
+          : {},
     };
     return storeCache;
   } catch {
@@ -143,7 +154,35 @@ export function removeCustomGame(gameId: string): void {
     store.pinnedIds = store.pinnedIds.filter((id) => id !== gameId);
   }
   delete store.overrides[gameId];
+  if (store.gameOptimizations) {
+    delete store.gameOptimizations[gameId];
+  }
   saveStore(store);
+}
+
+export function getGameOptimization(gameId: string): GameOptimizationProfile | null {
+  const store = loadStore();
+  return store.gameOptimizations?.[gameId] ?? null;
+}
+
+export function setGameOptimization(
+  gameId: string,
+  profile: GameOptimizationProfile | null
+): GameOptimizationProfile | null {
+  const store = loadStore();
+  if (!store.gameOptimizations) store.gameOptimizations = {};
+  if (!profile) {
+    delete store.gameOptimizations[gameId];
+    saveStore(store);
+    return null;
+  }
+  const next: GameOptimizationProfile = {
+    ...profile,
+    updatedAt: Date.now(),
+  };
+  store.gameOptimizations[gameId] = next;
+  saveStore(store);
+  return next;
 }
 
 export function addTrackedPlaytime(

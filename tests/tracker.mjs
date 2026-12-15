@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const exe = path.resolve('dist-electron/AuroraPlayTracker.exe');
+const id = randomUUID();
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-check-'));
+const state = path.join(dir, 'time.json');
+const tracker = spawn(exe, [id], { windowsHide: true });
+const exited = once(tracker, 'exit');
+const game = { id: 'test', name: 'Tracker test', names: [path.basename(process.execPath)],
+  patterns: [], running: true, remainderMs: 59000, trackedMinutes: 5 };
+tracker.stdin.write(JSON.stringify({ state, games: [game], pinned: [] }) + '\n');
+const [line] = await once(tracker.stdout, 'data', { signal: AbortSignal.timeout(8000) });
+assert.equal(line.toString().trim(), 'ready');
+tracker.stdin.end('start\n');
+await delay(2000);
+execFileSync(exe, [id, '--stop'], { timeout: 8000, windowsHide: true });
+assert.equal((await exited)[0], 0);
+const [record] = JSON.parse(fs.readFileSync(state, 'utf8'));
+assert.equal(record.id, game.id);
+assert.equal(record.running, true);
+assert.equal(record.trackedMinutes, 6);
+assert.ok(record.remainderMs >= 0 && record.remainderMs < 60000);
+console.log('Tracker handoff OK');

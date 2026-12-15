@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 146" fill="none">
+  <defs>
+    <linearGradient id="spGrad" x1="0" y1="20" x2="580" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="spLine" x1="4" y1="0" x2="480" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="70%" stop-color="#d8b4fe" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#d8b4fe" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="spShadow" x="-6%" y="-12%" width="112%" height="130%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#05060c" flood-opacity="0.68"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#spShadow)">
+    <path d="M 14 16 L 20 22 L 14 28 L 8 22 Z" stroke="#FFFFFF" stroke-width="1.8" fill="rgba(255,255,255,0.22)"/>
+    <line x1="30" y1="22" x2="240" y2="22" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+
+    <text
+      x="6"
+      y="86"
+      fill="url(#spGrad)"
+      font-family="'Georgia', 'Times New Roman', serif"
+      font-size="52"
+      font-weight="700"
+      letter-spacing="3.5"
+    >SILVER PALACE</text>
+
+    <rect x="6" y="104" width="460" height="2" rx="1" fill="url(#spLine)"/>
+
+    <text
+      x="6"
+      y="128"
+      fill="rgba(255,255,255,0.82)"
+      font-family="'Inter', 'Segoe UI', system-ui, sans-serif"
+      font-size="11.5"
+      font-weight="600"
+      letter-spacing="5.5"
+    >DETECTIVE ACTION RPG</text>
+  </g>
+</svg>

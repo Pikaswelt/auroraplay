@@ -1,3 +1,5 @@
+import { handOffTracker, reclaimTracker, quickGames } from './tracker';
+import { Readable } from 'node:stream';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,6 +10,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  powerMonitor,
   protocol,
   shell,
   Tray,
@@ -15,25 +18,47 @@ import {
 import {
   addCustomGame,
   flushStoreSync,
+  getGameOptimization,
   loadStore,
   removeCustomGame,
+  setGameOptimization,
   setGameOverride,
   setPinnedIds,
   updateSettings,
 } from './store';
-import { detectSteamPath, resolveMissingGameSizes, scanAllGames, toMediaUrl } from './scanners';
-import { fetchGameMediaFeed, flushFeedCacheSync, loadDiskFeedCache, prewarmAllFeeds } from './news';
 import {
+  activateGameOptimization,
+  applyStaticGameRules,
+  boostRunningGamePriority,
+  deactivateAllOptimizationsSync,
+  deactivateGameOptimization,
+  getActiveOptimizationSessions,
+  getSystemOptimizationInfo,
+  hasActiveOptimizations,
+  normalizeOptimizationProfile,
+  setOptimizationSessionListener,
+} from './optimizer';
+import { previewAuroraHud } from './overlay';
+import { detectSteamPath, resolveMissingGameSizes, scanAllGames, toMediaUrl } from './scanners';
+import { fetchGameMediaFeed, flushFeedCacheSync, invalidateFeedCache, loadDiskFeedCache, prewarmAllFeeds } from './news';
+import {
+  canTransferSessions,
   flushAllActiveSessionsSync,
+  getRunningGameIds,
+  onSystemResume,
+  onSystemSuspend,
   setPlaytimeUpdateListener,
   startPlaytimeTracking,
+  updateWatchedGames,
 } from './playtime';
 import type {
   CustomGameRecord,
   DriveStorageInfo,
   GameEntry,
+  GameOptimizationProfile,
   GameOverride,
   LauncherSettings,
+  OverlaySettings,
   StorageOverview,
 } from './types';
 
@@ -61,6 +86,19 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let latestGamesCache: GameEntry[] = [];
+const runningGameIdsSet = new Set<string>();
+
+function updateTrayTooltip() {
+  if (!tray) return;
+  if (runningGameIdsSet.size === 0) {
+    tray.setToolTip('AuroraPlay — Playtime-Tracking aktiv im Hintergrund');
+    return;
+  }
+  const names = Array.from(runningGameIdsSet)
+    .map((id) => latestGamesCache.find((g) => g.id === id)?.name ?? id)
+    .slice(0, 2);
+  tray.setToolTip(`AuroraPlay — Trackt: ${names.join(', ')}`);
+}
 
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -91,37 +129,15 @@ function getMimeType(filePath: string): string {
   }
 }
 
+// Pull only what Chromium can consume. When the window goes away, stop
+// reading its video files even if the client did not cancel its request.
+const mediaStreams = new Set<fs.ReadStream>();
 function nodeStreamToWebStream(stream: fs.ReadStream): ReadableStream<Uint8Array> {
-  let closed = false;
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      stream.on('data', (chunk) => {
-        if (!closed) {
-          const bytes =
-            typeof chunk === 'string'
-              ? new TextEncoder().encode(chunk)
-              : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-          controller.enqueue(bytes);
-        }
-      });
-      stream.on('end', () => {
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
-      });
-      stream.on('error', (err) => {
-        if (!closed) {
-          closed = true;
-          controller.error(err);
-        }
-      });
-    },
-    cancel() {
-      closed = true;
-      stream.destroy();
-    },
-  });
+  mediaStreams.add(stream);
+  stream.once('close', () => mediaStreams.delete(stream));
+  return Readable.toWeb(stream, {
+    strategy: { highWaterMark: 1 },
+  }) as ReadableStream<Uint8Array>;
 }
 
 function registerMediaProtocol() {
@@ -219,6 +235,15 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
       return { ok: false, error: 'Keine Store-URL hinterlegt' };
     }
 
+    const optProfile = normalizeOptimizationProfile(getGameOptimization(game.id));
+    const hasOpt = hasActiveOptimizations(optProfile);
+    if (hasOpt) {
+      await activateGameOptimization(game, optProfile);
+      if (optProfile.minimizeLauncherOnLaunch && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.minimize();
+      }
+    }
+
     if (game.platform === 'steam' || game.platform === 'epic') {
       await shell.openExternal(game.launchUri);
       startPlaytimeTracking(game);
@@ -230,19 +255,70 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
       return { ok: false, error: `Ausführbare Datei nicht gefunden: ${exe}` };
     }
 
-    const args = game.launchArgs
+    const baseArgs = game.launchArgs
       ? game.launchArgs.match(/(?:[^\s"]+|"[^"]*")+/g)?.map((s) => s.replace(/^"|"$/g, '')) ?? []
       : [];
+    const optFlags = hasOpt && Array.isArray(optProfile.launchFlags) ? optProfile.launchFlags : [];
+    const args = Array.from(new Set([...baseArgs, ...optFlags]));
 
-    const child = spawn(exe, args, {
-      cwd: game.installDir && fs.existsSync(game.installDir) ? game.installDir : path.dirname(exe),
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: false,
+    const isExternalLauncherExe = /(launcher|updater|bootstrapper)/i.test(path.basename(exe));
+
+    // On Windows, external launchers (e.g. Silver Palace Launcher) often require UAC elevation
+    // or ShellExecute activation. shell.openPath uses ShellExecuteW natively and handles UAC cleanly.
+    if (process.platform === 'win32' && isExternalLauncherExe && args.length === 0) {
+      const openErr = await shell.openPath(exe);
+      if (openErr) {
+        return { ok: false, error: openErr };
+      }
+      startPlaytimeTracking(game);
+      return { ok: true };
+    }
+
+    const cwd =
+      game.installDir && fs.existsSync(game.installDir) ? game.installDir : path.dirname(exe);
+
+    const spawnResult = await new Promise<{ ok: boolean; error?: string; fallbackShell?: boolean }>((resolve) => {
+      let settled = false;
+      const finish = (res: { ok: boolean; error?: string; fallbackShell?: boolean }) => {
+        if (!settled) {
+          settled = true;
+          resolve(res);
+        }
+      };
+
+      const child = spawn(exe, args, {
+        cwd,
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
+
+      child.once('error', (err: NodeJS.ErrnoException) => {
+        // Win32 ERROR_ELEVATION_REQUIRED surfaces as EACCES in Node's spawn()
+        if (process.platform === 'win32' && err.code === 'EACCES') {
+          finish({ ok: false, fallbackShell: true });
+        } else {
+          finish({ ok: false, error: err.message });
+        }
+      });
+
+      child.once('spawn', () => {
+        startPlaytimeTracking(game, child);
+        child.unref();
+        finish({ ok: true });
+      });
     });
-    startPlaytimeTracking(game, child);
-    child.unref();
-    return { ok: true };
+
+    if (spawnResult.fallbackShell) {
+      const openErr = await shell.openPath(exe);
+      if (openErr) {
+        return { ok: false, error: openErr };
+      }
+      startPlaytimeTracking(game);
+      return { ok: true };
+    }
+
+    return spawnResult;
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -250,27 +326,19 @@ async function launchGameInternal(game: GameEntry): Promise<{ ok: boolean; error
 
 function rebuildTrayMenu() {
   if (!tray) return;
-  const quickGames = latestGamesCache
-    .filter((g) => g.pinned && !g.isHype)
-    .sort((a, b) => a.pinIndex - b.pinIndex)
-    .slice(0, 6);
+  const pinned = quickGames(latestGamesCache);
 
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: 'AuroraPlay öffnen',
-      click: () => {
-        if (mainWindow) {
-          mainWindow.show();
-          mainWindow.focus();
-        }
-      },
+      click: openWindow,
     },
     { type: 'separator' },
-    ...(quickGames.length > 0
+    ...(pinned.length > 0
       ? [
           {
             label: 'Schnellstart',
-            submenu: quickGames.map((g) => ({
+            submenu: pinned.map((g) => ({
               label: g.name,
               click: () => {
                 void launchGameInternal(g);
@@ -283,7 +351,8 @@ function rebuildTrayMenu() {
     {
       label: 'Bibliothek neu scannen',
       click: () => {
-        mainWindow?.webContents.send('tray:refresh');
+        if (mainWindow) mainWindow.webContents.send('tray:refresh');
+        else void refreshLibrary().catch(() => {});
       },
     },
     {
@@ -301,22 +370,47 @@ function rebuildTrayMenu() {
 function setupTray() {
   if (tray) return;
   tray = new Tray(createAppIcon());
-  tray.setToolTip('AuroraPlay — Steam, Epic & Hype Games');
-  tray.on('click', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isVisible()) {
-      mainWindow.focus();
-    } else {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+  updateTrayTooltip();
+  tray.on('click', openWindow);
   rebuildTrayMenu();
 }
 
-function createWindow() {
+let handedOff = false;
+let transferring = false;
+let idleTimer: NodeJS.Timeout | undefined;
+
+function scheduleTracker() {
+  if (process.platform !== 'win32' || !app.isPackaged || mainWindow || isQuitting || idleTimer || transferring) return;
+  idleTimer = setTimeout(async () => {
+    idleTimer = undefined;
+    if (mainWindow || isQuitting) return;
+    const optimized = (id: string) => hasActiveOptimizations(normalizeOptimizationProfile(getGameOptimization(id)));
+    const idle = () => !mainWindow && !isQuitting && !scanning && canTransferSessions() &&
+      !getActiveOptimizationSessions().length && !getRunningGameIds().some(optimized);
+    if (!idle()) { scheduleTracker(); return; }
+    transferring = true;
+    try {
+      handedOff = await handOffTracker(latestGamesCache, optimized, idle);
+      if (handedOff) app.quit();
+      else if (!idle()) { transferring = false; scheduleTracker(); }
+    } catch (error) {
+      console.warn('Native tracker unavailable, keeping the in-process watcher', error);
+    } finally {
+      transferring = false;
+    }
+  }, 1500);
+}
+
+function openWindow() {
+  if (isQuitting || !app.isReady()) return;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
   const icon = createAppIcon();
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: 1280,
     height: 730,
     minWidth: 1060,
@@ -338,7 +432,8 @@ function createWindow() {
     },
   });
 
-  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+  mainWindow = win;
+  win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     console.error('[HoYoPlay] did-fail-load:', code, desc, url);
   });
 
@@ -370,17 +465,26 @@ function createWindow() {
     });
   }
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.show();
-    mainWindow?.focus();
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed() || win !== mainWindow) return;
+    win.show();
+    win.focus();
   });
 
-  mainWindow.on('close', (e) => {
-    const store = loadStore();
-    if (!isQuitting && store.settings.closeToTray) {
-      e.preventDefault();
-      mainWindow?.hide();
+  // Let Electron actually dispose the renderer, DOM, GPU surfaces and video
+  // decoders. The tray and game sessions belong to the main process.
+  win.once('closed', () => {
+    if (win !== mainWindow) return;
+    mainWindow = null;
+    for (const stream of mediaStreams) stream.destroy();
+    if (isQuitting) return;
+    if (!loadStore().settings.closeToTray) {
+      app.quit();
+      return;
     }
+    flushFeedCacheSync();
+    flushStoreSync();
+    scheduleTracker();
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -427,8 +531,21 @@ async function getLocalDrivesStorageAsync(): Promise<DriveStorageInfo[]> {
 async function uninstallGameDirectly(game: GameEntry): Promise<{ ok: boolean; error?: string }> {
   try {
     if (game.platform === 'custom') {
-      removeCustomGame(game.id);
-      return { ok: true };
+      if (game.isCustom) {
+        removeCustomGame(game.id);
+        return { ok: true };
+      }
+      if (game.installDir) {
+        const uninstaller = path.join(game.installDir, 'Uninstaller.exe');
+        if (fs.existsSync(uninstaller)) {
+          const openErr = await shell.openPath(uninstaller);
+          return openErr ? { ok: false, error: openErr } : { ok: true };
+        }
+      }
+      return {
+        ok: false,
+        error: 'Bitte über den externen Launcher oder Windows-Einstellungen deinstallieren.',
+      };
     }
 
     if (game.platform === 'steam' && game.appId) {
@@ -500,16 +617,39 @@ async function uninstallGameDirectly(game: GameEntry): Promise<{ ok: boolean; er
   }
 }
 
-function registerIpcHandlers() {
-  ipcMain.handle('games:scan', async () => {
-    const store = loadStore();
-    const games = await scanAllGames(store);
+function syncAutoStartSetting(enabled: boolean) {
+  // Never register raw electron.exe from dev mode in Windows Autostart!
+  if (!app.isPackaged) return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: enabled,
+      path: process.execPath,
+      args: enabled && loadStore().settings.closeToTray ? ['--background'] : [],
+    });
+  } catch {
+    // ignore if restricted
+  }
+}
+
+// Share the initial scan between the tracker and the first UI request.
+let scanning: Promise<GameEntry[]> | undefined;
+function refreshLibrary(): Promise<GameEntry[]> {
+  return scanning ??= scanAllGames(loadStore()).then((games) => {
     latestGamesCache = games;
+    updateWatchedGames(games);
     rebuildTrayMenu();
-    // Pre-warm all game media feeds & video URLs in background for instant video start!
-    void prewarmAllFeeds(games);
+    return games;
+  }).finally(() => { scanning = undefined; });
+}
+
+function registerIpcHandlers() {
+  ipcMain.handle('games:scan', async (event) => {
+    const games = await refreshLibrary();
+    const active = () => !event.sender.isDestroyed() && event.sender === mainWindow?.webContents;
+    if (active()) void prewarmAllFeeds(games, active);
     return {
       games,
+      runningGameIds: getRunningGameIds(),
       steamPath: detectSteamPath(),
       steamCount: games.filter((g) => g.platform === 'steam').length,
       epicCount: games.filter((g) => g.platform === 'epic').length,
@@ -560,6 +700,7 @@ function registerIpcHandlers() {
     if (res.ok) {
       const store = loadStore();
       latestGamesCache = await scanAllGames(store);
+      updateWatchedGames(latestGamesCache);
       rebuildTrayMenu();
     }
     return res;
@@ -623,7 +764,11 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('games:setOverride', async (_event, gameId: string, override: Partial<GameOverride>) => {
-    return setGameOverride(gameId, override);
+    const res = setGameOverride(gameId, override);
+    if (override.newsFeedUrl !== undefined || override.steamAppId !== undefined) {
+      invalidateFeedCache(gameId);
+    }
+    return res;
   });
 
   ipcMain.handle('games:setPinnedIds', async (_event, ids: string[]) => {
@@ -648,12 +793,22 @@ function registerIpcHandlers() {
         id: record.id || `custom:${Date.now()}`,
         addedAt: Date.now(),
       };
-      return addCustomGame(full);
+      invalidateFeedCache(full.id);
+      const updated = addCustomGame(full);
+      const games = await scanAllGames(loadStore());
+      latestGamesCache = games;
+      updateWatchedGames(games);
+      rebuildTrayMenu();
+      return updated;
     }
   );
 
   ipcMain.handle('games:removeCustom', async (_event, gameId: string) => {
     removeCustomGame(gameId);
+    const games = await scanAllGames(loadStore());
+    latestGamesCache = games;
+    updateWatchedGames(games);
+    rebuildTrayMenu();
   });
 
   ipcMain.handle('dialog:pickFile', async (_event, kind: 'exe' | 'image' | 'video' | 'media') => {
@@ -695,15 +850,8 @@ function registerIpcHandlers() {
 
   ipcMain.handle('settings:update', async (_event, partial: Partial<LauncherSettings>) => {
     const updated = updateSettings(partial);
-    if (typeof partial.autoStart === 'boolean') {
-      try {
-        app.setLoginItemSettings({
-          openAtLogin: partial.autoStart,
-          openAsHidden: updated.closeToTray,
-        });
-      } catch {
-        // ignore in dev mode if restricted
-      }
+    if (typeof partial.autoStart === 'boolean' || typeof partial.closeToTray === 'boolean') {
+      syncAutoStartSetting(updated.autoStart);
     }
     return updated;
   });
@@ -737,6 +885,51 @@ function registerIpcHandlers() {
     isQuitting = true;
     app.quit();
   });
+
+  // Game Optimizer & Direct AMD/NVIDIA GPU Driver Controls
+  ipcMain.handle('optimizer:getSystemInfo', async (_event, forceRefresh = false) => {
+    return getSystemOptimizationInfo(Boolean(forceRefresh));
+  });
+
+  ipcMain.handle('optimizer:getProfile', async (_event, gameId: string) => {
+    return normalizeOptimizationProfile(getGameOptimization(gameId));
+  });
+
+  ipcMain.handle(
+    'optimizer:saveProfile',
+    async (_event, game: GameEntry, profile: GameOptimizationProfile) => {
+      const normalized = normalizeOptimizationProfile(profile);
+      const hasChanges = hasActiveOptimizations(normalized);
+      const saved = setGameOptimization(game.id, hasChanges ? normalized : null);
+
+      latestGamesCache = latestGamesCache.map((g) =>
+        g.id === game.id ? { ...g, optimization: saved ?? undefined } : g
+      );
+
+      const staticRes = await applyStaticGameRules(game, normalized);
+      if (!hasChanges) {
+        await deactivateGameOptimization(game.id);
+      }
+
+      return {
+        ok: true,
+        profile: saved,
+        hasChanges,
+        appliedCount: staticRes.appliedCount,
+        actions: staticRes.actions,
+      };
+    }
+  );
+
+  ipcMain.handle('optimizer:previewOverlay', async (_event, settings: OverlaySettings) => {
+    if (settings.mode === 'aurora_hud') {
+      previewAuroraHud(settings, 6000);
+    }
+  });
+
+  ipcMain.handle('optimizer:getActiveSessions', async () => {
+    return getActiveOptimizationSessions();
+  });
 }
 
 // Single instance lock so launching again focuses the existing HoYoPlay window
@@ -744,40 +937,82 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+  app.on('second-instance', (_event, argv) => {
+    if (!argv.includes('--background')) openWindow();
   });
+  app.on('activate', openWindow);
 
   app.whenReady().then(() => {
+    try { reclaimTracker(); }
+    catch (error) {
+      console.error('Could not take over playtime tracking', error);
+      app.quit();
+      return;
+    }
     registerMediaProtocol();
     registerIpcHandlers();
+    syncAutoStartSetting(loadStore().settings.autoStart);
     setPlaytimeUpdateListener((payload) => {
+      const wasRunning = runningGameIdsSet.has(payload.gameId);
+      if (payload.running) {
+        runningGameIdsSet.add(payload.gameId);
+      } else {
+        runningGameIdsSet.delete(payload.gameId);
+      }
+      updateTrayTooltip();
+
       latestGamesCache = latestGamesCache.map((g) =>
         g.id === payload.gameId
           ? { ...g, playtimeMinutes: payload.playtimeMinutes, lastPlayed: payload.lastPlayed }
           : g
       );
+      if (payload.running && !wasRunning) {
+        const runningGame = latestGamesCache.find((g) => g.id === payload.gameId);
+        const opt = normalizeOptimizationProfile(getGameOptimization(payload.gameId));
+        if (runningGame && hasActiveOptimizations(opt)) {
+          void activateGameOptimization(runningGame, opt).then(() =>
+            boostRunningGamePriority(payload.gameId)
+          );
+        }
+      } else if (!payload.running && wasRunning) {
+        void deactivateGameOptimization(payload.gameId);
+      }
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('games:playtimeUpdated', payload);
       }
     });
+    setOptimizationSessionListener((sessions) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('optimizer:sessionsChanged', sessions);
+      }
+    });
+    powerMonitor.on('suspend', () => {
+      onSystemSuspend();
+      flushStoreSync();
+    });
+    powerMonitor.on('resume', () => {
+      onSystemResume();
+    });
     setupTray();
-    createWindow();
+    if (!process.argv.includes('--background') || !loadStore().settings.closeToTray) openWindow();
+    void refreshLibrary().then(async games => {
+      const arg = process.argv.find(s => /^--tray-game=[0-5]$/.test(s));
+      if (arg) {
+        const game = quickGames(games)[Number(arg.split('=')[1])];
+        if (game) await launchGameInternal(game);
+      }
+      scheduleTracker();
+    }).catch(() => { if (!mainWindow) openWindow(); });
   });
 
   app.on('before-quit', () => {
-    flushAllActiveSessionsSync();
+    isQuitting = true;
+    deactivateAllOptimizationsSync();
+    flushAllActiveSessionsSync(handedOff);
     flushStoreSync();
     flushFeedCacheSync();
   });
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin' && isQuitting) {
-      app.quit();
-    }
-  });
+  // A HUD can outlive the launcher. Only an explicit quit should stop tracking.
+  app.on('window-all-closed', () => {});
 }

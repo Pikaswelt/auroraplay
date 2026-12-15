@@ -1,13 +1,18 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  ActiveOptimizationSessionInfo,
   CustomGameRecord,
   GameEntry,
   GameMediaFeed,
+  GameOptimizationProfile,
   GameOverride,
   LauncherSettings,
+  OverlaySettings,
+  SystemOptimizationInfo,
 } from './types';
 
 export interface ScanResult {
+  runningGameIds: string[];
   games: GameEntry[];
   steamPath: string | null;
   epicCount: number;
@@ -50,6 +55,23 @@ export interface AuroraApi {
   onPlaytimeUpdated: (
     cb: (payload: { gameId: string; playtimeMinutes: number; lastPlayed: number; running: boolean }) => void
   ) => () => void;
+  getSystemOptimizationInfo: (forceRefresh?: boolean) => Promise<SystemOptimizationInfo>;
+  getGameOptimization: (gameId: string) => Promise<GameOptimizationProfile>;
+  saveGameOptimization: (
+    game: GameEntry,
+    profile: GameOptimizationProfile
+  ) => Promise<{
+    ok: boolean;
+    profile: GameOptimizationProfile | null;
+    hasChanges: boolean;
+    appliedCount: number;
+    actions: string[];
+  }>;
+  previewOverlay: (settings: OverlaySettings) => Promise<void>;
+  getActiveOptimizationSessions: () => Promise<ActiveOptimizationSessionInfo[]>;
+  onOptimizationSessionsChanged: (
+    cb: (sessions: ActiveOptimizationSessionInfo[]) => void
+  ) => () => void;
 }
 
 const api: AuroraApi = {
@@ -87,6 +109,21 @@ const api: AuroraApi = {
     ) => cb(payload);
     ipcRenderer.on('games:playtimeUpdated', listener);
     return () => ipcRenderer.removeListener('games:playtimeUpdated', listener);
+  },
+  getSystemOptimizationInfo: (forceRefresh = false) =>
+    ipcRenderer.invoke('optimizer:getSystemInfo', forceRefresh),
+  getGameOptimization: (gameId) => ipcRenderer.invoke('optimizer:getProfile', gameId),
+  saveGameOptimization: (game, profile) =>
+    ipcRenderer.invoke('optimizer:saveProfile', game, profile),
+  previewOverlay: (settings) => ipcRenderer.invoke('optimizer:previewOverlay', settings),
+  getActiveOptimizationSessions: () => ipcRenderer.invoke('optimizer:getActiveSessions'),
+  onOptimizationSessionsChanged: (cb) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      sessions: ActiveOptimizationSessionInfo[]
+    ) => cb(sessions);
+    ipcRenderer.on('optimizer:sessionsChanged', listener);
+    return () => ipcRenderer.removeListener('optimizer:sessionsChanged', listener);
   },
 };
 

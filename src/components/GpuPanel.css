@@ -1,0 +1,31 @@
+.optimizer-modal[data-brand=amd],.gpu-nav[data-brand=amd]{--ink:#ff5359;--tint:243,45,59}
+.optimizer-modal[data-brand=nvidia],.gpu-nav[data-brand=nvidia]{--ink:#9ddd23;--tint:130,200,0}
+.hoyo-modal.optimizer-modal{width:min(980px,96vw);max-height:94vh;background:#101217;border:1px solid #ffffff24;border-radius:20px;box-shadow:0 36px 100px #000b}
+.optimizer-modal .opt-layout{grid-template-columns:202px minmax(0,1fr);min-height:min(350px,38vh);max-height:58vh}
+.optimizer-modal .settings-nav{overflow:auto;background:#0e1014;gap:6px;padding:14px}
+.gpu-nav{display:flex;align-items:center;text-align:left;gap:10px;padding:13px 10px;border:1px solid #ffffff10;border-radius:10px;color:#eff1f7;background:#ffffff04;cursor:pointer;font:600 13px/1.35 "Segoe UI",sans-serif}
+.gpu-nav svg,.gpu-status{color:var(--ink)}
+.gpu-nav small{display:block;color:#a6acb9;font-size:11px;margin-top:3px}
+.gpu-nav[aria-pressed=true],.gpu-nav:hover{border-color:rgba(var(--tint),.52);background:linear-gradient(110deg,rgba(var(--tint),.17),rgba(var(--tint),.03))}
+.gpu-nav[aria-pressed=true] small{color:var(--ink)}
+.optimizer-modal .settings-pane{padding:16px;gap:12px;background:#14161b}
+.gpu-hero{position:relative;isolation:isolate;overflow:hidden;flex:none;padding:17px 22px 19px;border-radius:13px;border:1px solid rgba(var(--tint),.35);background:linear-gradient(110deg,#090b10 20%,rgba(var(--tint),.25))}
+.gpu-hero:after,.gpu-hero:before{content:"";z-index:-1;position:absolute;inset:-55% -8% -48% 62%;background:repeating-linear-gradient(90deg,transparent 0 11px,rgba(var(--tint),.5) 12px 13px),linear-gradient(90deg,transparent,rgba(var(--tint),.7));transform:skewX(-38deg)}
+.gpu-hero:before{inset:-50% 12% -50% 76%;transform:skewX(38deg);opacity:.5}
+[data-brand=nvidia] .gpu-hero:after,[data-brand=nvidia] .gpu-hero:before{border-radius:50%;background:repeating-radial-gradient(ellipse,transparent 0 6px,rgba(var(--tint),.65) 7px 8px);transform:rotate(-30deg) scaleY(.65)}
+.gpu-status{display:flex;align-items:center;gap:9px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.6px}
+.gpu-hero strong{display:block;font:700 29px/1.2 "Segoe UI",sans-serif;letter-spacing:-.9px;margin:6px 0}
+.gpu-hero>span{display:block;max-width:65%;font-size:12px;color:#d4d8df}
+.gpu-controls,.gpu-presets{min-width:0;border:none;padding:0;margin:0}
+.gpu-controls{display:flex;flex-direction:column;gap:10px}
+.gpu-controls:disabled,.gpu-presets:disabled{opacity:.68}
+.optimizer-modal fieldset:disabled button{cursor:not-allowed;pointer-events:none}
+.optimizer-modal .gpu-controls :is(.setting-card,.setting-card-col){background:#1b1e25;border-color:#ffffff12}
+.optimizer-modal .gpu-controls :is(.opt-seg-btn.active,.opt-tri-btn.active.on){color:var(--ink);border-color:rgba(var(--tint),.38);background:rgba(var(--tint),.14)}
+.optimizer-modal .gpu-controls input{accent-color:var(--ink)}
+@media(max-width:770px){.optimizer-modal .opt-layout{grid-template-columns:150px minmax(0,1fr)}.optimizer-modal .settings-nav{padding:6px}.gpu-nav{padding:9px 5px;gap:6px}.gpu-hero>span{max-width:85%}.optimizer-modal .settings-pane{padding:9px}}
+.optimizer-modal .opt-layout{grid-template-rows:minmax(0,1fr);overflow:hidden;min-height:0;flex:1 1 490px}
+.optimizer-modal .settings-pane,.optimizer-modal .settings-nav{min-height:0}
+.optimizer-modal :is(.modal-footer,.modal-header,.opt-master-bar){flex:none}
+.optimizer-modal .settings-pane>*{flex-shrink:0}
+.optimizer-modal .gpu-controls:disabled .setting-card,.optimizer-modal .gpu-controls:disabled .setting-card-col{pointer-events:none}

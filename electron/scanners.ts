@@ -47,6 +47,14 @@ export function toMediaUrl(localPath: string): string {
   return `media://local?path=${encodeURIComponent(path.resolve(localPath))}`;
 }
 
+function resolveAssetFile(filename: string): string {
+  if (app.isPackaged && process.resourcesPath) {
+    const unpacked = path.join(process.resourcesPath, 'app.asar.unpacked', 'assets', filename);
+    if (fs.existsSync(unpacked)) return unpacked;
+  }
+  return path.join(__dirname, '..', 'assets', filename);
+}
+
 let cachedSteamPath: string | null | undefined = undefined;
 
 export function detectSteamPath(): string | null {
@@ -343,14 +351,13 @@ async function extractExeIconDataUrl(exePath: string): Promise<string | undefine
   }
 }
 
-export function findPrimaryExecutable(dir: string): string | undefined {
-  if (!fs.existsSync(dir)) return undefined;
-  const skip = /unins|crash|redist|setup|prereq|report|helper|launcher|overlay|anticheat|easyanticheat|battleye|bootstrapper/i;
-  const files = walkFilesShallow(dir, 4).filter(
+export function findGameExecutables(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const skip = /unins|crash|redist|setup|prereq|report|helper|launcher|overlay|anticheat|easyanticheat|battleye|bootstrapper|update|7z|vc_redist|monitor/i;
+  const files = walkFilesShallow(dir, 6).filter(
     (f) => f.toLowerCase().endsWith('.exe') && !skip.test(path.basename(f))
   );
-  if (files.length === 0) return undefined;
-  // Prefer largest exe (often main game binary) or Shipping binary
+  // Prefer Shipping binaries and largest exes first
   files.sort((a, b) => {
     const aShip = /shipping/i.test(a) ? 1 : 0;
     const bShip = /shipping/i.test(b) ? 1 : 0;
@@ -361,7 +368,11 @@ export function findPrimaryExecutable(dir: string): string | undefined {
       return 0;
     }
   });
-  return files[0];
+  return files;
+}
+
+export function findPrimaryExecutable(dir: string): string | undefined {
+  return findGameExecutables(dir)[0];
 }
 
 const folderSizeCache = new Map<string, number>();
@@ -530,7 +541,7 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
           if (installDir) seenDirs.add(path.normalize(installDir).toLowerCase());
 
           const known = KNOWN_EPIC_ARTWORK[normKey];
-          const fortniteLogo = path.join(__dirname, '..', 'assets', 'fortnite-logo.svg');
+          const fortniteLogo = resolveAssetFile('fortnite-logo.svg');
           const exePath = launchExe && installDir ? path.join(installDir, launchExe) : findPrimaryExecutable(installDir);
           const exeIcon = exePath ? await extractExeIconDataUrl(exePath) : undefined;
           const splash = findLocalSplash(installDir);
@@ -635,7 +646,7 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
       seenDirs.add(path.normalize(fullDir).toLowerCase());
 
       const known = KNOWN_EPIC_ARTWORK[normKey];
-      const fortniteLogo = path.join(__dirname, '..', 'assets', 'fortnite-logo.svg');
+      const fortniteLogo = resolveAssetFile('fortnite-logo.svg');
       const exePath = findPrimaryExecutable(fullDir);
       const exeIcon = exePath ? await extractExeIconDataUrl(exePath) : undefined;
       const splash = findLocalSplash(fullDir);
@@ -681,30 +692,220 @@ async function scanEpicGames(settings: LauncherSettings): Promise<GameEntry[]> {
   return games;
 }
 
-const HYPE_GAMES_CATALOG: Array<Omit<GameEntry, 'pinned' | 'pinIndex'>> = [];
+const HYPE_GAMES_CATALOG: Array<Omit<GameEntry, 'pinned' | 'pinIndex'>> = [
+  {
+    id: 'hype:silver-palace',
+    platform: 'hype',
+    name: 'Silver Palace',
+    installDir: '',
+    launchUri: 'https://silverpalace.elementagames.com/en-us/',
+    heroUrl: 'https://s.elementagames.com/uploads/file/20260624/3ae4043903b25b0ac443b70209ce4c06.jpg',
+    heroFallbackUrl:
+      'https://fcupload.happyelements.com/uploads/file/20260624/3e020d146e891ce60686b1952de0ff58.jpg',
+    iconUrl: 'https://s.elementagames.com/uploads/file/20260624/3ae4043903b25b0ac443b70209ce4c06.jpg',
+    capsuleUrl:
+      'https://s.elementagames.com/uploads/file/20260624/3ae4043903b25b0ac443b70209ce4c06.jpg',
+    headerUrl:
+      'https://s.elementagames.com/uploads/file/20260624/3ae4043903b25b0ac443b70209ce4c06.jpg',
+    storeUrl: 'https://silverpalace.elementagames.com/en-us/',
+    communityUrl: 'https://silverpalace.elementagames.com/en-us/',
+    isHype: true,
+    isInstalled: false,
+    releaseDateIso: '2026-12-14T04:00:00+01:00',
+    releaseLabel: '14. Dez. 2026',
+    hypeDeveloper: 'Silver Studio • Elementa',
+    hypeTagline:
+      'Viktorianisches Open-World-Detektiv-Action-RPG in der Metropole Silvernia — Globaler Launch am 14. Dezember 2026.',
+    accentColor: '#C084FC',
+  },
+  {
+    id: 'hype:ananta',
+    platform: 'hype',
+    appId: '4814120',
+    name: 'ANANTA',
+    installDir: '',
+    launchUri: 'steam://install/4814120',
+    heroUrl:
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4814120/library_hero.jpg',
+    heroFallbackUrl:
+      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4814120/3bd40cfd93dfe6e7a21d9f825fa3b82ee1c57105/header.jpg',
+    logoUrl:
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4814120/logo.png',
+    iconUrl:
+      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4814120/3bd40cfd93dfe6e7a21d9f825fa3b82ee1c57105/header.jpg',
+    capsuleUrl:
+      'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4814120/library_600x900_2x.jpg',
+    headerUrl:
+      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4814120/3bd40cfd93dfe6e7a21d9f825fa3b82ee1c57105/header.jpg',
+    storeUrl: 'https://store.steampowered.com/app/4814120/',
+    communityUrl: 'https://steamcommunity.com/app/4814120/',
+    isHype: true,
+    isInstalled: false,
+    releaseDateIso: '2027-01-14T16:00:00+01:00',
+    releaseLabel: '14. Jan. 2027',
+    hypeDeveloper: 'Naked Rain • NetEase Games',
+    hypeTagline:
+      'Urbanes Open-World-Anime-RPG in Nova City — sobald auf Steam veröffentlicht, direkt hier herunterladen und spielen.',
+    accentColor: '#38BDF8',
+  },
+];
+
+async function detectSilverPalaceInstall(): Promise<{
+  installDir: string;
+  executablePath: string;
+  version?: string;
+} | null> {
+  const candidates: string[] = [];
+
+  // 1) Check Windows Uninstall registry keys (keeps working even after moving to another drive/SSD!)
+  if (process.platform === 'win32') {
+    const regKeys = [
+      'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SilverPalaceLauncherGlobal',
+      'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SilverPalaceLauncherGlobal',
+      'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SilverPalaceLauncherGlobal',
+    ];
+    for (const key of regKeys) {
+      try {
+        const out = execFileSync('reg', ['query', key, '/v', 'InstallLocation'], {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 2500,
+        });
+        const m = out.match(/InstallLocation\s+REG_SZ\s+(.+)/i);
+        if (m?.[1]) {
+          candidates.push(path.normalize(m[1].trim()));
+        }
+      } catch {
+        // key not found
+      }
+      try {
+        const out = execFileSync('reg', ['query', key, '/v', 'DisplayIcon'], {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 2500,
+        });
+        const m = out.match(/DisplayIcon\s+REG_SZ\s+(.+)/i);
+        if (m?.[1]) {
+          const iconPath = m[1].trim().replace(/,\d+$/, '').replace(/^"|"$/g, '');
+          if (iconPath) candidates.push(path.dirname(path.normalize(iconPath)));
+        }
+      } catch {
+        // key not found
+      }
+    }
+
+    // Fallback scan of Uninstall keys if subkey name differs
+    if (candidates.length === 0) {
+      try {
+        const out = execFileSync(
+          'reg',
+          ['query', 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s', '/f', 'SilverPalaceLauncherGlobal', '/d'],
+          { encoding: 'utf8', windowsHide: true, timeout: 3000 }
+        );
+        const m = out.match(/InstallLocation\s+REG_SZ\s+(.+)/i);
+        if (m?.[1]) candidates.push(path.normalize(m[1].trim()));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // 2) Common install directories across drives
+  for (const drive of ['C:', 'D:', 'E:', 'F:']) {
+    candidates.push(
+      `${drive}\\Program Files\\SilverPalaceLauncherGlobal`,
+      `${drive}\\Program Files (x86)\\SilverPalaceLauncherGlobal`,
+      `${drive}\\SilverPalaceLauncherGlobal`,
+      `${drive}\\Games\\SilverPalaceLauncherGlobal`,
+      `${drive}\\Spiele\\SilverPalaceLauncherGlobal`
+    );
+  }
+
+  const seen = new Set<string>();
+  for (const dir of candidates) {
+    if (!dir) continue;
+    const norm = path.normalize(dir).toLowerCase();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    if (!fs.existsSync(dir)) continue;
+
+    let version: string | undefined;
+    let versionedLauncher: string | undefined;
+    try {
+      const subdirs = fs
+        .readdirSync(dir, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && /^\d+\.\d+/.test(d.name))
+        .map((d) => d.name)
+        .sort()
+        .reverse();
+      if (subdirs[0]) {
+        version = subdirs[0];
+        const candidateExe = path.join(dir, subdirs[0], 'SilverPalaceLauncherGlobal.exe');
+        if (fs.existsSync(candidateExe)) versionedLauncher = candidateExe;
+      }
+    } catch {
+      // ignore
+    }
+
+    const rootLauncher = path.join(dir, 'Launcher.exe');
+    const executablePath = fs.existsSync(rootLauncher) ? rootLauncher : versionedLauncher;
+    if (executablePath) {
+      return { installDir: dir, executablePath, version };
+    }
+  }
+
+  return null;
+}
+
+async function scanExternalLaunchers(): Promise<GameEntry[]> {
+  const games: GameEntry[] = [];
+
+  const silverPalace = await detectSilverPalaceInstall();
+  if (silverPalace) {
+    const silverPalaceVideo = resolveAssetFile('silver-palace-bg.mp4');
+    const silverPalaceLogo = resolveAssetFile('silver-palace-logo.svg');
+    const officialArt =
+      'https://s.elementagames.com/uploads/file/20260624/3ae4043903b25b0ac443b70209ce4c06.jpg';
+
+    games.push({
+      id: 'custom:silver-palace',
+      platform: 'custom',
+      name: 'Silver Palace',
+      installDir: silverPalace.installDir,
+      executablePath: silverPalace.executablePath,
+      launchUri: silverPalace.executablePath,
+      sizeBytes: getDirectorySizeFast(silverPalace.installDir),
+      version: silverPalace.version,
+      heroUrl: officialArt,
+      heroFallbackUrl:
+        'https://fcupload.happyelements.com/uploads/file/20260624/3e020d146e891ce60686b1952de0ff58.jpg',
+      videoUrl: fs.existsSync(silverPalaceVideo) ? toMediaUrl(silverPalaceVideo) : undefined,
+      logoUrl: fs.existsSync(silverPalaceLogo) ? toMediaUrl(silverPalaceLogo) : undefined,
+      iconUrl: officialArt,
+      capsuleUrl: officialArt,
+      headerUrl: officialArt,
+      storeUrl: 'https://silverpalace.elementagames.com/en-us/',
+      communityUrl: 'https://silverpalace.elementagames.com/en-us/',
+      hypeDeveloper: 'Silver Studio • Elementa',
+      hypeTagline:
+        'Viktorianisches Open-World-Detektiv-Action-RPG in der Metropole Silvernia — startet über den offiziellen Silver Palace Launcher.',
+      accentColor: '#C084FC',
+      isInstalled: true,
+      isCustom: false,
+      pinned: false,
+      pinIndex: 9999,
+    });
+  }
+
+  return games;
+}
 
 export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
-  const [steamGames, epicGames] = await Promise.all([
+  const [steamGames, epicGames, externalGames] = await Promise.all([
     Promise.resolve(scanSteamGames(store.settings)),
     scanEpicGames(store.settings),
+    scanExternalLaunchers(),
   ]);
-
-  const installedSteamIds = new Set(steamGames.map((g) => g.appId).filter(Boolean));
-  const installedNames = new Set(
-    [...steamGames, ...epicGames].map((g) => g.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
-  );
-
-  const hypeGames: GameEntry[] = HYPE_GAMES_CATALOG.filter((hg) => {
-    // If already installed via Steam or Epic, don't duplicate it as unreleased hype!
-    if (hg.appId && installedSteamIds.has(hg.appId)) return false;
-    const norm = hg.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (installedNames.has(norm)) return false;
-    return true;
-  }).map((hg, i) => ({
-    ...hg,
-    pinned: true,
-    pinIndex: 1000 + i,
-  }));
 
   const customGames: GameEntry[] = await Promise.all(
     store.customGames.map(async (cg) => {
@@ -726,6 +927,7 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
         capsuleUrl: cg.capsuleUrl ?? cg.heroUrl ?? '',
         storeUrl: cg.storeUrl,
         communityUrl: cg.communityUrl,
+        newsFeedUrl: cg.newsFeedUrl,
         isInstalled: true,
         pinned: false,
         pinIndex: 9999,
@@ -734,10 +936,53 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
     })
   );
 
-  const installedAll = [...steamGames, ...epicGames, ...customGames].map((g) => ({
-    ...g,
-    isInstalled: true,
+  // Avoid duplicating auto-detected external launchers if user manually added the same game
+  const customNames = new Set(
+    customGames.map((g) => g.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  );
+  const uniqueExternalGames = externalGames.filter(
+    (eg) => !customNames.has(eg.name.toLowerCase().replace(/[^a-z0-9]/g, ''))
+  );
+
+  const installedSteamIds = new Set(steamGames.map((g) => g.appId).filter(Boolean));
+  const installedNames = new Set(
+    [...steamGames, ...epicGames, ...uniqueExternalGames, ...customGames].map((g) =>
+      g.name.toLowerCase().replace(/[^a-z0-9]/g, '')
+    )
+  );
+
+  const silverPalaceVideo = resolveAssetFile('silver-palace-bg.mp4');
+  const silverPalaceLogo = resolveAssetFile('silver-palace-logo.svg');
+  const anantaLogo = resolveAssetFile('ananta-logo.svg');
+
+  const hypeGames: GameEntry[] = HYPE_GAMES_CATALOG.filter((hg) => {
+    // If already installed via Steam, Epic, external launcher, or custom game, don't duplicate as hype!
+    if (hg.appId && installedSteamIds.has(hg.appId)) return false;
+    const norm = hg.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (installedNames.has(norm)) return false;
+    return true;
+  }).map((hg, i) => ({
+    ...hg,
+    videoUrl:
+      hg.id === 'hype:silver-palace' && fs.existsSync(silverPalaceVideo)
+        ? toMediaUrl(silverPalaceVideo)
+        : hg.videoUrl,
+    logoUrl:
+      hg.id === 'hype:silver-palace' && fs.existsSync(silverPalaceLogo)
+        ? toMediaUrl(silverPalaceLogo)
+        : hg.id === 'hype:ananta' && fs.existsSync(anantaLogo)
+          ? toMediaUrl(anantaLogo)
+          : hg.logoUrl,
+    pinned: true,
+    pinIndex: 1000 + i,
   }));
+
+  const installedAll = [...steamGames, ...epicGames, ...uniqueExternalGames, ...customGames].map(
+    (g) => ({
+      ...g,
+      isInstalled: true,
+    })
+  );
 
   const playtimeStats = store.playtimeStats ?? {};
 
@@ -749,10 +994,16 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
         : (game.playtimeMinutes ?? 0) + (tracked?.trackedMinutes ?? 0);
     const mergedLastPlayed = Math.max(game.lastPlayed ?? 0, tracked?.lastPlayed ?? 0);
 
+    const rawOpt = store.gameOptimizations?.[game.id] as
+      | (GameEntry['optimization'] & { enabled?: boolean })
+      | undefined;
+    const validOpt = rawOpt && rawOpt.enabled !== false ? rawOpt : undefined;
+
     const withStats: GameEntry = {
       ...game,
       playtimeMinutes: mergedPlaytime || game.playtimeMinutes,
       lastPlayed: mergedLastPlayed || game.lastPlayed,
+      optimization: validOpt,
     };
 
     const ov = store.overrides[game.id];
@@ -770,6 +1021,7 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
       launchArgs: ov.launchArgs ?? withStats.launchArgs,
       storeUrl: ov.storeUrl ?? (nextAppId ? `https://store.steampowered.com/app/${nextAppId}/` : withStats.storeUrl),
       communityUrl: ov.communityUrl ?? (nextAppId ? `https://steamcommunity.com/app/${nextAppId}/` : withStats.communityUrl),
+      newsFeedUrl: ov.newsFeedUrl ?? withStats.newsFeedUrl,
       releaseDateIso: ov.releaseDateIso ?? withStats.releaseDateIso,
     };
   });

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 142" fill="none">
+  <defs>
+    <linearGradient id="fnGrad" x1="0" y1="25" x2="430" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="70%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
+    </linearGradient>
+    <linearGradient id="fnLine" x1="6" y1="0" x2="360" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="55%" stop-color="#ffd13b"/>
+      <stop offset="100%" stop-color="#ffd13b" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="fnShadow" x="-8%" y="-12%" width="116%" height="130%">
+      <feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#050811" flood-opacity="0.72"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#fnShadow)">
+    <text
+      x="6"
+      y="24"
+      fill="rgba(255,255,255,0.82)"
+      font-family="'Inter', 'Segoe UI', system-ui, sans-serif"
+      font-size="11.5"
+      font-weight="700"
+      letter-spacing="5.5"
+    >EPIC GAMES • BATTLE ROYALE</text>
+
+    <text
+      x="4"
+      y="94"
+      fill="url(#fnGrad)"
+      font-family="'Impact', 'Arial Black', 'Inter', sans-serif"
+      font-size="78"
+      font-weight="900"
+      letter-spacing="3.5"
+    >FORTNITE</text>
+
+    <rect x="6" y="112" width="350" height="3" rx="1.5" fill="url(#fnLine)"/>
+  </g>
+</svg>

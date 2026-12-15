@@ -25,6 +25,7 @@ export interface GameEntry {
   // Links
   storeUrl?: string;
   communityUrl?: string;
+  newsFeedUrl?: string;
   // Hype / Upcoming game fields
   isHype?: boolean;
   releaseDateIso?: string; // e.g. '2026-12-14T04:00:00+01:00'
@@ -38,6 +39,102 @@ export interface GameEntry {
   pinIndex: number;
   isCustom?: boolean;
   accentColor?: string;
+  optimization?: GameOptimizationProfile;
+}
+
+export type GpuVendor = 'amd' | 'nvidia' | 'intel' | 'unknown';
+export type OptimizationPresetId = 'none' | 'esports' | 'balanced' | 'quality' | 'custom';
+export type TriStateToggle = 'default' | 'on' | 'off';
+export type OverlayMode = 'off' | 'aurora_hud' | 'amd_native';
+export type OverlayPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+export interface OverlaySettings {
+  mode: OverlayMode;
+  position: OverlayPosition;
+  compact: boolean;
+}
+
+export interface AmdDriverProfile {
+  antiLag: TriStateToggle;
+  afmf: TriStateToggle;
+  imageSharpening: TriStateToggle;
+  sharpness: number; // 10 - 100 (%)
+  enhancedSync: TriStateToggle;
+  boost: TriStateToggle;
+  boostMinRes: number; // 50 - 83 (%)
+  chill: TriStateToggle;
+  chillMinFps: number;
+  chillMaxFps: number;
+  frtcEnabled: TriStateToggle;
+  frtcMaxFps: number;
+  rsr: TriStateToggle;
+}
+
+export interface NvidiaDriverProfile {
+  lowLatencyMode: 'default' | 'off' | 'on' | 'ultra';
+  powerManagement: 'default' | 'optimal' | 'max_perf';
+  maxFrameRate: number; // 0 = off
+  vsyncMode: 'default' | 'off' | 'on' | 'fast';
+  anisotropicFiltering: 'default' | 'off' | '4x' | '8x' | '16x';
+}
+
+export interface GameOptimizationProfile {
+  preset: OptimizationPresetId;
+  highPerfGpu: boolean;
+  disableFullscreenOpt: boolean;
+  highDpiOverride: boolean;
+  autoPowerPlan: boolean;
+  processPriority: 'normal' | 'above_normal' | 'high';
+  launcherEcoMode: boolean;
+  minimizeLauncherOnLaunch: boolean;
+  launchFlags: string[];
+  overlay: OverlaySettings;
+  amd: AmdDriverProfile;
+  nvidia: NvidiaDriverProfile;
+  updatedAt?: number;
+}
+
+export interface SystemGpuFeatureSupport {
+  antiLag: boolean;
+  afmf: boolean;
+  imageSharpening: boolean;
+  enhancedSync: boolean;
+  boost: boolean;
+  chill: boolean;
+  frtc: boolean;
+  rsr: boolean;
+  nvDrs: boolean;
+}
+
+export interface SystemGpuInfo {
+  vendor: GpuVendor;
+  name: string;
+  driverVersion: string;
+  vramMB: number;
+  adlxAvailable: boolean;
+  nvapiAvailable: boolean;
+  supportedFeatures: SystemGpuFeatureSupport;
+}
+
+export interface SystemOptimizationInfo {
+  gpu: SystemGpuInfo;
+  cpuName: string;
+  cpuCores: number;
+  ramGB: number;
+  refreshRateHz: number;
+  gameModeEnabled: boolean;
+  hagsEnabled: boolean;
+  activePowerPlanName: string;
+  hasHighPerfPowerPlan: boolean;
+}
+
+export interface ActiveOptimizationSessionInfo {
+  gameId: string;
+  gameName: string;
+  preset: OptimizationPresetId;
+  appliedActions: string[];
+  ecoMode: boolean;
+  startedAt: number;
 }
 
 export type NewsCategory = 'events' | 'notices' | 'news';
@@ -88,6 +185,7 @@ export interface GameOverride {
   launchArgs?: string;
   storeUrl?: string;
   communityUrl?: string;
+  newsFeedUrl?: string;
   releaseDateIso?: string;
   steamAppId?: string;
 }
@@ -105,6 +203,7 @@ export interface CustomGameRecord {
   capsuleUrl?: string;
   storeUrl?: string;
   communityUrl?: string;
+  newsFeedUrl?: string;
   addedAt: number;
 }
 
@@ -156,4 +255,5 @@ export interface StoreSchema {
   overrides: Record<string, GameOverride>;
   customGames: CustomGameRecord[];
   playtimeStats?: Record<string, PlaytimeRecord>;
+  gameOptimizations?: Record<string, GameOptimizationProfile>;
 }

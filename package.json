@@ -1,6 +1,6 @@
 {
   "name": "auroraplay",
-  "version": "1.5.1",
+  "version": "1.7.1",
   "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games & Custom Games",
   "main": "dist-electron/main.cjs",
   "author": "Chris",
@@ -8,7 +8,7 @@
   "scripts": {
     "dev:renderer": "vite",
     "build:renderer": "vite build",
-    "build:electron": "tsc -p tsconfig.electron.json && node scripts/rename-cjs.mjs",
+    "build:electron": "tsc -p tsconfig.electron.json && node scripts/rename-cjs.mjs && node scripts/build-tracker.mjs",
     "build": "npm run build:renderer && npm run build:electron",
     "start": "electron .",
     "start:build": "npm run build && electron .",
@@ -25,7 +25,15 @@
       "dist-electron/**/*",
       "assets/auroraplay-icon.png",
       "assets/auroraplay-icon.ico",
+      "assets/silver-palace-bg.mp4",
+      "assets/silver-palace-logo.svg",
+      "assets/ananta-logo.svg",
+      "assets/fortnite-logo.svg",
       "package.json"
+    ],
+    "asarUnpack": [
+      "assets/**",
+      "dist-electron/AuroraPlayTracker.exe"
     ],
     "win": {
       "icon": "assets/auroraplay-icon.ico",

@@ -139,9 +139,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <>
                 <div className="setting-card">
                   <div>
-                    <div className="setting-label">Beim Schließen in System-Tray minimieren</div>
+                    <div className="setting-label">Spielzeit nach dem Schließen weiter erfassen</div>
                     <div className="setting-desc">
-                      AuroraPlay bleibt im Hintergrund über das Tray-Symbol blitzschnell erreichbar.
+                      Das Fenster wird geschlossen. Der Tracker läuft weiter. Über das Tray-Symbol öffnest du AuroraPlay erneut.
                     </div>
                   </div>
                   <button
@@ -154,7 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <div className="setting-label">Automatisch mit Windows starten</div>
                     <div className="setting-desc">
-                      Startet AuroraPlay automatisch beim Hochfahren deines PCs.
+                      Bei aktivem Hintergrund-Tracking startet AuroraPlay ohne Fenster.
                     </div>
                   </div>
                   <button
@@ -545,6 +545,7 @@ export const CustomizeGameModal: React.FC<CustomizeGameModalProps> = ({ game, on
   const [logoUrl, setLogoUrl] = useState(game.logoUrl ?? '');
   const [iconUrl, setIconUrl] = useState(game.iconUrl);
   const [launchArgs, setLaunchArgs] = useState(game.launchArgs ?? '');
+  const [newsFeedUrl, setNewsFeedUrl] = useState(game.newsFeedUrl ?? '');
   const [releaseDateIso, setReleaseDateIso] = useState(
     game.releaseDateIso ? game.releaseDateIso.slice(0, 16) : ''
   );
@@ -565,6 +566,7 @@ export const CustomizeGameModal: React.FC<CustomizeGameModalProps> = ({ game, on
       logoUrl: logoUrl.trim(),
       iconUrl: iconUrl.trim() || undefined,
       launchArgs: launchArgs.trim(),
+      newsFeedUrl: newsFeedUrl.trim(),
       releaseDateIso: game.isHype && releaseDateIso ? releaseDateIso : undefined,
       steamAppId: game.isHype ? steamAppId.trim() : undefined,
     });
@@ -582,6 +584,7 @@ export const CustomizeGameModal: React.FC<CustomizeGameModalProps> = ({ game, on
       iconUrl: '',
       capsuleUrl: '',
       launchArgs: '',
+      newsFeedUrl: '',
       releaseDateIso: '',
       steamAppId: '',
     });
@@ -712,6 +715,18 @@ export const CustomizeGameModal: React.FC<CustomizeGameModalProps> = ({ game, on
               </>
             )}
 
+            <div className="form-field">
+              <label className="form-label">
+                Eigene News-Quelle (RSS, Atom, Reddit, YouTube, JSON oder Steam App-ID)
+              </label>
+              <input
+                className="hoyo-input"
+                value={newsFeedUrl}
+                onChange={(e) => setNewsFeedUrl(e.target.value)}
+                placeholder="z. B. https://...rss, r/SilverPalace, YouTube-Kanal oder Steam App-ID"
+              />
+            </div>
+
             {game.platform === 'custom' && (
               <div className="form-field">
                 <label className="form-label">Startparameter (optional)</label>
@@ -760,6 +775,7 @@ export const AddCustomGameModal: React.FC<AddCustomGameModalProps> = ({ onClose,
   const [launchArgs, setLaunchArgs] = useState('');
   const [heroUrl, setHeroUrl] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [newsFeedUrl, setNewsFeedUrl] = useState('');
   const [saving, setSaving] = useState(false);
 
   const pickExe = async () => {
@@ -781,6 +797,7 @@ export const AddCustomGameModal: React.FC<AddCustomGameModalProps> = ({ onClose,
       heroUrl: heroUrl.trim() || undefined,
       videoUrl: videoUrl.trim() || undefined,
       capsuleUrl: heroUrl.trim() || undefined,
+      newsFeedUrl: newsFeedUrl.trim() || undefined,
     });
     setSaving(false);
     onClose();
@@ -879,6 +896,18 @@ export const AddCustomGameModal: React.FC<AddCustomGameModalProps> = ({ onClose,
                   <span>Video</span>
                 </button>
               </div>
+            </div>
+
+            <div className="form-field">
+              <label className="form-label">
+                News-Quelle (optional — RSS, Atom, Reddit, YouTube, JSON oder Steam App-ID)
+              </label>
+              <input
+                className="hoyo-input"
+                value={newsFeedUrl}
+                onChange={(e) => setNewsFeedUrl(e.target.value)}
+                placeholder="z. B. https://...rss, r/SilverPalace, YouTube-Kanal oder Steam App-ID"
+              />
             </div>
           </div>
         </div>

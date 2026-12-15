@@ -23,6 +23,7 @@ export interface GameEntry {
   headerUrl?: string;
   storeUrl?: string;
   communityUrl?: string;
+  newsFeedUrl?: string;
   isHype?: boolean;
   releaseDateIso?: string;
   releaseLabel?: string;
@@ -34,6 +35,102 @@ export interface GameEntry {
   pinIndex: number;
   isCustom?: boolean;
   accentColor?: string;
+  optimization?: GameOptimizationProfile;
+}
+
+export type GpuVendor = 'amd' | 'nvidia' | 'intel' | 'unknown';
+export type OptimizationPresetId = 'none' | 'esports' | 'balanced' | 'quality' | 'custom';
+export type TriStateToggle = 'default' | 'on' | 'off';
+export type OverlayMode = 'off' | 'aurora_hud' | 'amd_native';
+export type OverlayPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+
+export interface OverlaySettings {
+  mode: OverlayMode;
+  position: OverlayPosition;
+  compact: boolean;
+}
+
+export interface AmdDriverProfile {
+  antiLag: TriStateToggle;
+  afmf: TriStateToggle;
+  imageSharpening: TriStateToggle;
+  sharpness: number;
+  enhancedSync: TriStateToggle;
+  boost: TriStateToggle;
+  boostMinRes: number;
+  chill: TriStateToggle;
+  chillMinFps: number;
+  chillMaxFps: number;
+  frtcEnabled: TriStateToggle;
+  frtcMaxFps: number;
+  rsr: TriStateToggle;
+}
+
+export interface NvidiaDriverProfile {
+  lowLatencyMode: 'default' | 'off' | 'on' | 'ultra';
+  powerManagement: 'default' | 'optimal' | 'max_perf';
+  maxFrameRate: number;
+  vsyncMode: 'default' | 'off' | 'on' | 'fast';
+  anisotropicFiltering: 'default' | 'off' | '4x' | '8x' | '16x';
+}
+
+export interface GameOptimizationProfile {
+  preset: OptimizationPresetId;
+  highPerfGpu: boolean;
+  disableFullscreenOpt: boolean;
+  highDpiOverride: boolean;
+  autoPowerPlan: boolean;
+  processPriority: 'normal' | 'above_normal' | 'high';
+  launcherEcoMode: boolean;
+  minimizeLauncherOnLaunch: boolean;
+  launchFlags: string[];
+  overlay: OverlaySettings;
+  amd: AmdDriverProfile;
+  nvidia: NvidiaDriverProfile;
+  updatedAt?: number;
+}
+
+export interface SystemGpuFeatureSupport {
+  antiLag: boolean;
+  afmf: boolean;
+  imageSharpening: boolean;
+  enhancedSync: boolean;
+  boost: boolean;
+  chill: boolean;
+  frtc: boolean;
+  rsr: boolean;
+  nvDrs: boolean;
+}
+
+export interface SystemGpuInfo {
+  vendor: GpuVendor;
+  name: string;
+  driverVersion: string;
+  vramMB: number;
+  adlxAvailable: boolean;
+  nvapiAvailable: boolean;
+  supportedFeatures: SystemGpuFeatureSupport;
+}
+
+export interface SystemOptimizationInfo {
+  gpu: SystemGpuInfo;
+  cpuName: string;
+  cpuCores: number;
+  ramGB: number;
+  refreshRateHz: number;
+  gameModeEnabled: boolean;
+  hagsEnabled: boolean;
+  activePowerPlanName: string;
+  hasHighPerfPowerPlan: boolean;
+}
+
+export interface ActiveOptimizationSessionInfo {
+  gameId: string;
+  gameName: string;
+  preset: OptimizationPresetId;
+  appliedActions: string[];
+  ecoMode: boolean;
+  startedAt: number;
 }
 
 export type NewsCategory = 'events' | 'notices' | 'news';
@@ -84,6 +181,7 @@ export interface GameOverride {
   launchArgs?: string;
   storeUrl?: string;
   communityUrl?: string;
+  newsFeedUrl?: string;
   releaseDateIso?: string;
   steamAppId?: string;
 }
@@ -101,6 +199,7 @@ export interface CustomGameRecord {
   capsuleUrl?: string;
   storeUrl?: string;
   communityUrl?: string;
+  newsFeedUrl?: string;
   addedAt: number;
 }
 
@@ -142,6 +241,7 @@ export interface LauncherSettings {
 }
 
 export interface ScanResult {
+  runningGameIds: string[];
   games: GameEntry[];
   steamPath: string | null;
   epicCount: number;
@@ -185,6 +285,23 @@ export interface AuroraApi {
   onRefreshRequested: (cb: () => void) => () => void;
   onPlaytimeUpdated: (
     cb: (payload: { gameId: string; playtimeMinutes: number; lastPlayed: number; running: boolean }) => void
+  ) => () => void;
+  getSystemOptimizationInfo: (forceRefresh?: boolean) => Promise<SystemOptimizationInfo>;
+  getGameOptimization: (gameId: string) => Promise<GameOptimizationProfile>;
+  saveGameOptimization: (
+    game: GameEntry,
+    profile: GameOptimizationProfile
+  ) => Promise<{
+    ok: boolean;
+    profile: GameOptimizationProfile | null;
+    hasChanges: boolean;
+    appliedCount: number;
+    actions: string[];
+  }>;
+  previewOverlay: (settings: OverlaySettings) => Promise<void>;
+  getActiveOptimizationSessions: () => Promise<ActiveOptimizationSessionInfo[]>;
+  onOptimizationSessionsChanged: (
+    cb: (sessions: ActiveOptimizationSessionInfo[]) => void
   ) => () => void;
 }
 

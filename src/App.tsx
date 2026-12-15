@@ -21,15 +21,19 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import type {
+  ActiveOptimizationSessionInfo,
   CustomGameRecord,
   GameEntry,
   GameMediaFeed,
+  GameOptimizationProfile,
   GameOverride,
   LauncherSettings,
   NewsItem,
   ScanResult,
+  SystemOptimizationInfo,
 } from './types';
 import {
   formatBytes,
@@ -70,6 +74,9 @@ const SettingsModal = lazy(() =>
 );
 const UninstallConfirmModal = lazy(() =>
   import('./components/Modals').then((m) => ({ default: m.UninstallConfirmModal }))
+);
+const GameOptimizerModal = lazy(() =>
+  import('./components/GameOptimizerModal').then((m) => ({ default: m.GameOptimizerModal }))
 );
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -167,6 +174,9 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addCustomOpen, setAddCustomOpen] = useState(false);
   const [customizeGame, setCustomizeGame] = useState<GameEntry | null>(null);
+  const [optimizerGame, setOptimizerGame] = useState<GameEntry | null>(null);
+  const [systemOptInfo, setSystemOptInfo] = useState<SystemOptimizationInfo | null>(null);
+  const [activeOptSessions, setActiveOptSessions] = useState<ActiveOptimizationSessionInfo[]>([]);
   const [detailsGame, setDetailsGame] = useState<GameEntry | null>(null);
   const [uninstallTarget, setUninstallTarget] = useState<GameEntry | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
@@ -214,6 +224,7 @@ export const App: React.FC = () => {
           setFeedMap((prev) => ({ ...cachedFeeds, ...prev }));
         }
         setGames(res.games);
+        setRunningGameIds(Object.fromEntries(res.runningGameIds.map((id) => [id, true])));
         setScanMeta({
           steamPath: res.steamPath,
           steamCount: res.steamCount,
@@ -270,9 +281,15 @@ export const App: React.FC = () => {
         )
       );
     });
+    const unsubOpt = window.auroraApi.onOptimizationSessionsChanged((sessions) => {
+      setActiveOptSessions(sessions);
+    });
+    void window.auroraApi.getActiveOptimizationSessions().then(setActiveOptSessions);
+    void window.auroraApi.getSystemOptimizationInfo(false).then(setSystemOptInfo).catch(() => {});
     return () => {
       unsubRefresh();
       unsubPlaytime();
+      unsubOpt();
     };
   }, [loadLibrary]);
 
@@ -335,7 +352,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedGame?.id, selectedGame?.heroUrl, selectedGame?.logoUrl, selectedGame?.videoUrl]);
+  }, [selectedGame?.id, selectedGame?.heroUrl, selectedGame?.logoUrl, selectedGame?.videoUrl, selectedGame?.newsFeedUrl]);
 
   const activeVideoUrl = useMemo(() => {
     if (!selectedGame) return undefined;
@@ -436,13 +453,18 @@ export const App: React.FC = () => {
     };
   }, [activeVideoUrl, settings.videoQuality]);
 
-  // Pause background video when user pauses OR when window is hidden/minimized to tray (0% GPU decode while gaming!)
+  const ecoModeActive = useMemo(
+    () => activeOptSessions.some((s) => s.ecoMode),
+    [activeOptSessions]
+  );
+
+  // Pause background video when user pauses, Eco-Mode is active, OR window is hidden/minimized (0% GPU decode while gaming!)
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !activeVideoUrl) return;
 
     const syncPlayback = () => {
-      if (videoPaused || document.hidden || allGamesOpen) {
+      if (videoPaused || document.hidden || allGamesOpen || ecoModeActive) {
         vid.pause();
       } else {
         void vid.play().catch(() => {});
@@ -452,7 +474,7 @@ export const App: React.FC = () => {
     syncPlayback();
     document.addEventListener('visibilitychange', syncPlayback);
     return () => document.removeEventListener('visibilitychange', syncPlayback);
-  }, [videoPaused, activeVideoUrl, allGamesOpen]);
+  }, [videoPaused, activeVideoUrl, allGamesOpen, ecoModeActive]);
 
   const isHypeReleased = useMemo(() => {
     if (!selectedGame?.isHype) return false;
@@ -485,7 +507,11 @@ export const App: React.FC = () => {
     }
 
     setLaunchingId(game.id);
-    showToast(`${game.name} wird gestartet…`);
+    showToast(
+      game.optimization
+        ? `⚡ ${game.name} wird optimiert gestartet…`
+        : `${game.name} wird gestartet…`
+    );
     const res = await window.auroraApi.launchGame(game);
     if (!res.ok) {
       showToast(`Fehler beim Starten: ${res.error ?? 'Unbekannt'}`);
@@ -534,6 +560,13 @@ export const App: React.FC = () => {
 
   const handleSaveOverride = async (gameId: string, override: Partial<GameOverride>) => {
     await window.auroraApi.setGameOverride(gameId, override);
+    if (override.newsFeedUrl !== undefined || override.steamAppId !== undefined) {
+      setFeedMap((prev) => {
+        const next = { ...prev };
+        delete next[gameId];
+        return next;
+      });
+    }
     await loadLibrary(false);
     showToast('Darstellung gespeichert');
   };
@@ -953,6 +986,26 @@ export const App: React.FC = () => {
                   </button>
                 )}
 
+                {!selectedGame.isHype && (
+                  <button
+                    className={`rail-bare-btn ${selectedGame.optimization ? 'opt-active' : ''}`}
+                    onClick={() => setOptimizerGame(selectedGame)}
+                    onMouseEnter={(e) =>
+                      setRailTip({
+                        label: selectedGame.optimization
+                          ? 'Game Optimizer (Eigene Einstellungen aktiv)'
+                          : 'Game Optimizer (AMD/NVIDIA & Overlay)',
+                        y: e.currentTarget.getBoundingClientRect().top + 18,
+                      })
+                    }
+                    onMouseLeave={() => setRailTip(null)}
+                    aria-label="Game Optimizer"
+                  >
+                    <Zap size={19} />
+                    {selectedGame.optimization && <span className="rail-opt-dot" />}
+                  </button>
+                )}
+
                 <button
                   className="rail-bare-btn"
                   onClick={() => setCustomizeGame(selectedGame)}
@@ -1080,6 +1133,21 @@ export const App: React.FC = () => {
                           <span>Spielordner öffnen</span>
                         </button>
                       )}
+                      {!selectedGame.isHype && (
+                        <button
+                          className="popover-item"
+                          onClick={() => {
+                            setGameMenuOpen(false);
+                            setOptimizerGame(selectedGame);
+                          }}
+                        >
+                          <Zap size={15} color={selectedGame.optimization ? '#FFD13B' : undefined} />
+                          <span style={{ flex: 1 }}>Game Optimizer (AMD/NVIDIA)</span>
+                          {selectedGame.optimization && (
+                            <span className="popover-opt-badge">ANGEPASST</span>
+                          )}
+                        </button>
+                      )}
                       <button
                         className="popover-item"
                         onClick={() => {
@@ -1199,6 +1267,16 @@ export const App: React.FC = () => {
                         {selectedGame.sizeBytes ? ` • ${formatBytes(selectedGame.sizeBytes)}` : ''}
                       </span>
                       <button
+                        className={`launch-subtext-link ${selectedGame.optimization ? 'opt-on' : ''}`}
+                        onClick={() => setOptimizerGame(selectedGame)}
+                      >
+                        <Zap size={11} />
+                        <span>
+                          {selectedGame.optimization ? 'Optimiert' : 'Optimieren'}
+                        </span>
+                      </button>
+                      <span style={{ opacity: 0.4 }}>•</span>
+                      <button
                         className="launch-subtext-link"
                         onClick={() => setCustomizeGame(selectedGame)}
                       >
@@ -1276,6 +1354,31 @@ export const App: React.FC = () => {
             game={customizeGame}
             onClose={() => setCustomizeGame(null)}
             onSave={handleSaveOverride}
+          />
+        )}
+
+        {optimizerGame && (
+          <GameOptimizerModal
+            game={optimizerGame}
+            systemInfo={systemOptInfo}
+            onRefreshSystemInfo={async () => {
+              const info = await window.auroraApi.getSystemOptimizationInfo(true);
+              setSystemOptInfo(info);
+              return info;
+            }}
+            onClose={() => setOptimizerGame(null)}
+            onSaved={(gameId, savedProfile, summary) => {
+              setGames((prev) =>
+                prev.map((g) =>
+                  g.id === gameId ? { ...g, optimization: savedProfile ?? undefined } : g
+                )
+              );
+              showToast(
+                summary.hasChanges
+                  ? `⚡ Optimierungen für ${optimizerGame.name} gespeichert`
+                  : `${optimizerGame.name} wieder auf Standard (unverändert)`
+              );
+            }}
           />
         )}
 
