@@ -69,7 +69,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onRescan,
   onQuitApp,
 }) => {
-  const [tab, setTab] = useState<'general' | 'storage' | 'libraries' | 'appearance' | 'colors' | 'about'>(
+  const [mcp, setMcp] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    void window.auroraApi.mcpStatus().then(setMcp).catch(() => setFailed(true)).finally(() => setBusy(false));
+  }, []);
+  const toggleServer = async () => {
+    setBusy(true);
+    setFailed(false);
+    try { setMcp(await window.auroraApi.toggleMcp(!mcp)); }
+    catch { setFailed(true); }
+    finally { setBusy(false); }
+  };
+  const [tab, setTab] = useState<'general' | 'storage' | 'libraries' | 'appearance' | 'colors' | 'mcp' | 'about'>(
     'general'
   );
   const [rescanning, setRescanning] = useState(false);
@@ -114,7 +127,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="settings-layout">
+        <div className="settings-layout launcher-settings">
           <div className="settings-nav">
             <button
               className={`settings-nav-btn ${tab === 'general' ? 'active' : ''}`}
@@ -153,6 +166,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span>Farbprofile</span>
               </button>
             )}
+            <button className={`settings-nav-btn ${tab === 'mcp' ? 'active' : ''}`} onClick={() => setTab('mcp')}>
+              <Settings size={16} />
+              <span>MCP-Server</span>
+            </button>
             <button
               className={`settings-nav-btn ${tab === 'about' ? 'active' : ''}`}
               onClick={() => setTab('about')}
@@ -162,7 +179,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           </div>
 
-          <div className="settings-pane modal-scroll">
+          <div key={tab} className="settings-pane modal-scroll">
+            {tab === 'mcp' && (
+              <>
+                <div className="setting-card">
+                  <div>
+                    <div className="setting-label">Lokaler MCP-Server · {mcp ? 'Aktiv' : 'Aus'}</div>
+                    <div className="setting-desc">
+                      Agenten mit der URL können deine Spiele auflisten und starten{window.auroraApi.platform === 'win32' ? ' sowie schließen' : ''}.
+                      Nur für diese Sitzung aktiv. Teile die URL nur mit vertrauenswürdigen Agenten.
+                    </div>
+                  </div>
+                  <button role="switch" aria-label="MCP-Server" aria-checked={!!mcp} disabled={busy}
+                    className={`hoyo-switch ${mcp ? 'on' : ''}`} onClick={toggleServer} />
+                </div>
+                {failed && <div role="alert">MCP-Server konnte nicht gesteuert werden.</div>}
+                {mcp && <div>
+                  <div className="setting-label">Streamable HTTP</div>
+                  <div className="setting-desc">Diese URL im MCP-Client eintragen. Sie ändert sich bei jeder Aktivierung.</div>
+                  <input aria-label="MCP-URL" style={{width:'100%',userSelect:'text',marginTop:10}}
+                    readOnly value={mcp} onFocus={e => e.currentTarget.select()} />
+                </div>}
+              </>
+            )}
             {tab === 'general' && (
               <>
                 <div className="setting-card">

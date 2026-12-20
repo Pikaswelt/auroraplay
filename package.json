@@ -1,6 +1,6 @@
 {
   "name": "auroraplay",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games, Roblox & Custom Games",
   "main": "dist-electron/main.cjs",
   "author": "Chris",

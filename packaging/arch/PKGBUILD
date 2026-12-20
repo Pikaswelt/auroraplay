@@ -1,6 +1,6 @@
 # Maintainer: Pikaswelt <https://github.com/Pikaswelt/auroraplay>
 pkgname=auroraplay
-pkgver=1.8.0
+pkgver=1.9.0
 pkgrel=1
 pkgdesc="High-performance unified desktop game launcher for Steam, Epic Games, Roblox & custom games"
 arch=('x86_64')

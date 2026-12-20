@@ -1,5 +1,7 @@
 import { gameColor, resolveColor } from './colorProfiles';
 import { ScreenColors } from './screenColors';
+import { createGameMcp, closeGame } from './gameMcp';
+import { trackerGames } from './playtime';
 import { handOffTracker, reclaimTracker, quickGames } from './tracker';
 import { Readable } from 'node:stream';
 import fs from 'node:fs';
@@ -552,6 +554,11 @@ let handedOff = false;
 let transferring = false;
 let idleTimer: NodeJS.Timeout | undefined;
 
+const gameMcp = createGameMcp(
+  () => latestGamesCache, getRunningGameIds, launchGameInternal,
+  game => closeGame(game, trackerGames(() => false).find(g => g.id === game.id)?.names ?? [])
+);
+
 function scheduleTracker() {
   if (process.platform !== 'win32' || !app.isPackaged || mainWindow || isQuitting || idleTimer || transferring) return;
   // The lightweight tracker can wake Electron for a game-specific profile.
@@ -563,7 +570,7 @@ function scheduleTracker() {
     const optimized = (id: string) =>
       Boolean(gameColor(loadStore().settings.colors, id)) ||
       hasActiveOptimizations(normalizeOptimizationProfile(getGameOptimization(id)));
-    const idle = () => !mainWindow && !isQuitting && !scanning && canTransferSessions() &&
+    const idle = () => !gameMcp.address() && !mainWindow && !isQuitting && !scanning && canTransferSessions() &&
       !getActiveOptimizationSessions().length && !getRunningGameIds().some(optimized);
     if (!idle()) { scheduleTracker(); return; }
     transferring = true;
@@ -1280,6 +1287,11 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('colors:status', () => screenColors.status);
+  ipcMain.handle('mcp:status', () => gameMcp.address());
+  ipcMain.handle('mcp:toggle', (event, enabled: boolean) => {
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame || typeof enabled !== 'boolean') throw new Error('Invalid request');
+    return gameMcp.setEnabled(enabled);
+  });
 
   ipcMain.handle('settings:get', async () => {
     return loadStore().settings;
@@ -1454,6 +1466,7 @@ if (!gotLock) {
   });
 
   app.on('before-quit', () => {
+    void gameMcp.setEnabled(false);
     isQuitting = true;
     screenColors.close();
     deactivateAllOptimizationsSync();

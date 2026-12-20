@@ -289,6 +289,8 @@ export interface AuroraApi {
   pickFolder: () => Promise<string | null>;
   getColorStatus: () => Promise<ColorStatus>;
   onColorStatus: (cb: (status: ColorStatus) => void) => () => void;
+  mcpStatus: () => Promise<string>;
+  toggleMcp: (enabled: boolean) => Promise<string>;
   getSettings: () => Promise<LauncherSettings>;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherSettings>;
   openExternal: (url: string) => Promise<void>;

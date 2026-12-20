@@ -53,6 +53,8 @@ export interface AuroraApi {
   pickFolder: () => Promise<string | null>;
   getColorStatus: () => Promise<ColorStatus>;
   onColorStatus: (cb: (status: ColorStatus) => void) => () => void;
+  mcpStatus: () => Promise<string>;
+  toggleMcp: (enabled: boolean) => Promise<string>;
   getSettings: () => Promise<LauncherSettings>;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<LauncherSettings>;
   openExternal: (url: string) => Promise<void>;
@@ -106,6 +108,8 @@ const api: AuroraApi = {
     ipcRenderer.on('colors:changed', listener);
     return () => ipcRenderer.removeListener('colors:changed', listener);
   },
+  mcpStatus: () => ipcRenderer.invoke('mcp:status'),
+  toggleMcp: enabled => ipcRenderer.invoke('mcp:toggle', enabled),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   updateSettings: (partial) => ipcRenderer.invoke('settings:update', partial),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
