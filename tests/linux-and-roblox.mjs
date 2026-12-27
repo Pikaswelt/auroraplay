@@ -29,6 +29,20 @@ const scanners = require('../dist-electron/scanners.cjs');
 const playtime = require('../dist-electron/playtime.cjs');
 
 try {
+  // The catalog must never populate an unconfigured profile.
+  {
+    const selection = path.join(tmpRoot, 'hype-games.json');
+    assert.deepEqual(scanners.selectedHypeGames(), []);
+    for (const invalid of ['{', '{}', '[]', '["unknown"]']) {
+      fs.writeFileSync(selection, invalid);
+      assert.deepEqual(scanners.selectedHypeGames(), []);
+    }
+    fs.writeFileSync(selection, '["hype:ananta","hype:ananta"]');
+    assert.deepEqual(scanners.selectedHypeGames().map(g => g.id), ['hype:ananta']);
+    fs.writeFileSync(selection, '["hype:silver-palace","hype:ananta"]');
+    assert.deepEqual(scanners.selectedHypeGames().map(g => g.id), ['hype:silver-palace', 'hype:ananta']);
+  }
+
   // 1) Roblox Windows Official Player (picks newest version-* dir by mtime)
   {
     const fakeHome = path.join(tmpRoot, 'win-official');
@@ -417,7 +431,7 @@ try {
     assert.equal(games[0].launchUri, 'lutris-flatpak:rungameid/7');
   }
 
-  console.log('Linux, Heroic, Lutris & Roblox tests OK (13/13 passed)');
+  console.log('Library, Linux, Heroic, Lutris & Roblox tests OK (14/14 passed)');
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

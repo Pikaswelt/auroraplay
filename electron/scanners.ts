@@ -1969,6 +1969,18 @@ export function scanLutrisGames(
   return games;
 }
 
+// Only explicit profile choices enable previews. Older profiles have no selection.
+export function selectedHypeGames() {
+  const file = path.join(app.getPath('userData'), 'hype-games.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const ids: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(ids) ? HYPE_GAMES_CATALOG.filter((game) => ids.includes(game.id)) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
   const [steamGames, epicGames, heroicGames, externalGames] = await Promise.all([
     Promise.resolve(scanSteamGames(store.settings)),
@@ -2034,7 +2046,7 @@ export async function scanAllGames(store: StoreSchema): Promise<GameEntry[]> {
   const silverPalaceLogo = resolveAssetFile('silver-palace-logo.svg');
   const anantaLogo = resolveAssetFile('ananta-logo.svg');
 
-  const hypeGames: GameEntry[] = HYPE_GAMES_CATALOG.filter((hg) => {
+  const hypeGames: GameEntry[] = selectedHypeGames().filter((hg) => {
     // If already installed via Steam, Epic, Heroic, Lutris, external launcher, or custom game, don't duplicate as hype!
     if (hg.appId && installedSteamIds.has(hg.appId)) return false;
     const norm = hg.name.toLowerCase().replace(/[^a-z0-9]/g, '');

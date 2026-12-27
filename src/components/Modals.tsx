@@ -686,12 +686,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <div className="setting-desc">Roblox</div>
                   </div>
-                  <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: '#c084fc' }}>
-                      {scanMeta.hypeCount}
+                  {scanMeta.hypeCount > 0 && (
+                    <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#c084fc' }}>
+                        {scanMeta.hypeCount}
+                      </div>
+                      <div className="setting-desc">Hype</div>
                     </div>
-                    <div className="setting-desc">Hype</div>
-                  </div>
+                  )}
                   <div style={{ padding: 12, borderRadius: 10, background: '#151822' }}>
                     <div style={{ fontSize: 20, fontWeight: 800, color: '#ffd13b' }}>
                       {scanMeta.customCount}

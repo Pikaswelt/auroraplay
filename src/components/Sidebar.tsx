@@ -186,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <button
             className={`sidebar-all-btn ${allGamesOpen ? 'active' : ''}`}
             onClick={onToggleAllGames}
-            onMouseEnter={(e) => showTip(e, 'Alle Spiele', 'Steam, Epic, Roblox & Hype Games')}
+            onMouseEnter={(e) => showTip(e, 'Alle Spiele', 'Deine Spielebibliothek')}
             onMouseLeave={() => setHovered(null)}
             aria-label="Alle Spiele"
           >

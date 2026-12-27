@@ -110,12 +110,14 @@ export const AllGamesOverlay: React.FC<AllGamesOverlayProps> = React.memo(({
               Roblox ({counts.roblox})
             </button>
           )}
-          <button
-            className={`filter-pill ${filter === 'hype' ? 'active' : ''}`}
-            onClick={() => setFilter('hype')}
-          >
-            Hype Games ({counts.hype})
-          </button>
+          {counts.hype > 0 && (
+            <button
+              className={`filter-pill ${filter === 'hype' ? 'active' : ''}`}
+              onClick={() => setFilter('hype')}
+            >
+              Hype Games ({counts.hype})
+            </button>
+          )}
           <button
             className={`filter-pill ${filter === 'custom' ? 'active' : ''}`}
             onClick={() => setFilter('custom')}
