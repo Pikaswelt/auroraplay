@@ -1,3 +1,4 @@
+import { checkUpdates } from './updates';
 import { gameColor, resolveColor } from './colorProfiles';
 import { ScreenColors } from './screenColors';
 import { createGameMcp, closeGame } from './gameMcp';
@@ -526,6 +527,14 @@ function rebuildTrayMenu() {
       },
     },
     {
+      label: 'Nach Updates suchen',
+      visible: app.isPackaged,
+      click: () => {
+        openWindow();
+        if (mainWindow) void checkUpdates(mainWindow, true);
+      },
+    },
+    {
       label: 'Beenden',
       click: () => {
         isQuitting = true;
@@ -654,6 +663,7 @@ function openWindow() {
     if (win.isDestroyed() || win !== mainWindow) return;
     win.show();
     win.focus();
+    void checkUpdates(win);
   });
 
   // Let Electron actually dispose the renderer, DOM, GPU surfaces and video
@@ -1454,6 +1464,9 @@ if (!gotLock) {
       onSystemResume();
     });
     setupTray();
+    setInterval(() => {
+      if (mainWindow?.isVisible() && !isQuitting) void checkUpdates(mainWindow);
+    }, 6 * 60 * 60 * 1000).unref();
     if (!process.argv.includes('--background') || !loadStore().settings.closeToTray) openWindow();
     void refreshLibrary().then(async games => {
       const arg = process.argv.find(s => /^--tray-game=[0-5]$/.test(s));

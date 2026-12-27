@@ -1,6 +1,6 @@
 {
   "name": "auroraplay",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "description": "AuroraPlay — High-Performance Unified Desktop Game Launcher for Steam, Epic Games, Roblox & Custom Games",
   "main": "dist-electron/main.cjs",
   "author": "Chris",
@@ -20,6 +20,7 @@
   },
   "build": {
     "appId": "com.auroraplay.launcher",
+    "publish": { "provider": "github", "owner": "Pikaswelt", "repo": "auroraplay" },
     "productName": "AuroraPlay",
     "directories": {
       "output": "release"
@@ -123,6 +124,7 @@
     }
   },
   "dependencies": {
+    "electron-updater": "6.8.11",
     "hls.js": "^1.7.4",
     "lucide-react": "^0.469.0",
     "react": "^19.0.0",

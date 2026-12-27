@@ -30,6 +30,9 @@ jobs:
       - name: Build Windows Installer & Portable
         run: npm run dist:win
 
+      - name: Test updates
+        run: node tests/updates.mjs
+
       - name: Test tracker handoff
         run: node tests/tracker.mjs
 
@@ -40,6 +43,7 @@ jobs:
           path: |
             release/*.exe
             release/*.blockmap
+            release/latest.yml
 
   build-linux:
     runs-on: ubuntu-latest
@@ -64,6 +68,9 @@ jobs:
       - name: Build Arch Linux (.pacman) & AppImage
         run: npm run dist:linux
 
+      - name: Test updates
+        run: node tests/updates.mjs
+
       - name: Run Linux & Roblox tests
         run: npm run test:linux
 
@@ -74,6 +81,7 @@ jobs:
           path: |
             release/*.pacman
             release/*.AppImage
+            release/latest-linux.yml
 
   publish-release:
     needs: [build-windows, build-linux]
@@ -99,5 +107,8 @@ jobs:
           generate_release_notes: true
           files: |
             release-artifacts/AuroraPlay-*.exe
+            release-artifacts/*.blockmap
+            release-artifacts/latest.yml
+            release-artifacts/latest-linux.yml
             release-artifacts/AuroraPlay-*.pacman
             release-artifacts/AuroraPlay-*.AppImage

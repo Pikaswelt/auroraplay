@@ -46,6 +46,14 @@ AuroraPlay scans for installed games and adds them to your library. The trailer 
 | Arch Linux | `*-arch-x64.pacman` | Run `sudo pacman -U ./AuroraPlay-*-arch-x64.pacman` in the download folder |
 | Linux x86_64 | `*.AppImage` | Make the file executable, then launch it |
 
+### Updates
+
+Upgrading from **1.9.1 or earlier**? Install the latest release once to enable update checks.
+
+From 1.9.2, the Windows installer edition and Linux AppImage check GitHub when the launcher opens and download stable updates in the background. Choose when to restart to install. You can also use **Nach Updates suchen** in the tray menu.
+
+Windows Portable and Arch packages notify you when a release is available. Replace the portable file or update through your package manager.
+
 <details>
 <summary>Arch Linux setup and optional launchers</summary>
 
